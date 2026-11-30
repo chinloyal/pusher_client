@@ -1,6 +1,6 @@
 # Integration tests
 
-End-to-end tests that run the real plugin (native Android / iOS / macOS code)
+End-to-end tests that run the real plugin (native Android / iOS / macOS code, or the pure Dart implementation on Windows)
 against a local [soketi](https://docs.soketi.app) server, which speaks the
 Pusher protocol. Channel authorization is signed locally in Dart and events are
 triggered through the signed Pusher REST API, so no Pusher account is needed.
@@ -24,6 +24,22 @@ always stops soketi again (trap on exit).
 * The Android emulator reaches your computer as `10.0.2.2`; `run.sh` picks that
   automatically for `emulator-*` devices. Override with `PUSHER_HOST=...`.
   Debug builds allow cleartext traffic (see `android/app/src/debug`).
+
+## Windows
+
+Run it from Git Bash. Node 18 is needed for soketi: set `NODE18=/path/to/node` (the script only looks in `~/.nvm/versions/node/v18.*` otherwise):
+
+```sh
+cd example
+integration_test/run.sh windows
+```
+
+Windows uses the pure Dart implementation. To exercise that same implementation on another desktop, set
+`DART_PLATFORM=1`, for example:
+
+```sh
+DART_PLATFORM=1 integration_test/run.sh macos
+```
 
 ## Dart defines
 
