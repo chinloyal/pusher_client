@@ -17,6 +17,7 @@ class PusherOptions {
     this.pongTimeout = 30000,
     this.maxReconnectionAttempts = 6,
     this.maxReconnectGapInSeconds = 30,
+    this.reconnectOnResume = false,
   });
 
   /// Sets the authorization options used to authenticate private,
@@ -65,6 +66,24 @@ class PusherOptions {
   /// The delay between two reconnection attempts extends exponentially
   /// (1, 2, 4, .. seconds). This sets the maximum gap between two attempts.
   final int maxReconnectGapInSeconds;
+
+  /// Whether the client restores its connection promptly when the app returns
+  /// to the foreground after being paused. Defaults to `false`.
+  ///
+  /// When the app goes to the background the OS may suspend it and silently
+  /// kill the socket. With this option on, on return from the background (and
+  /// only if the app last asked for a connection, not `disconnect()`):
+  /// a `DISCONNECTED` client connects; a `CONNECTED` client that was in the
+  /// background for at least 5 seconds disconnects and reconnects; other
+  /// states are left alone.
+  ///
+  /// Events sent while the OS has the app suspended are NOT delivered later.
+  /// This option only restores the connection promptly. Refetch any state you
+  /// may have missed when `pusher:subscription_succeeded` fires again, and use
+  /// push notifications for delivery to a locked or suspended device.
+  ///
+  /// Dart only: this value is not sent to the native side.
+  final bool reconnectOnResume;
 
   /// The `options` map sent with the platform `init` call.
   @internal

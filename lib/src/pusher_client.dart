@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'auth.dart';
 import 'channel.dart';
@@ -43,7 +43,15 @@ class PusherClient implements ChannelHost {
     _ensureWired();
     _registry[_instanceId] = this;
     _tail = _initialize();
-    if (autoConnect) unawaited(_connectNative());
+    if (autoConnect) {
+      _wantsConnection = true;
+      unawaited(_connectNative());
+    }
+    if (options.reconnectOnResume) {
+      WidgetsFlutterBinding.ensureInitialized();
+      final observer = _observer = _LifecycleObserver(this);
+      WidgetsBinding.instance.addObserver(observer);
+    }
   }
 
   /// The Pusher application key.
@@ -57,6 +65,18 @@ class PusherClient implements ChannelHost {
   PusherAuth? _auth;
   late Future<void> _tail;
   bool _disposed = false;
+
+  // reconnectOnResume state
+  _LifecycleObserver? _observer;
+  bool _wantsConnection = false;
+  DateTime? _pausedAt;
+  bool _cycleRunning = false;
+  Completer<void>? _awaitingDisconnected;
+
+  /// Set when a resume cycle gave up waiting for `DISCONNECTED`: some native
+  /// libraries ignore `connect` while still closing a dead socket, so the
+  /// connection is re-established when `DISCONNECTED` finally arrives.
+  bool _connectOnLateDisconnect = false;
   String _connectionState = 'DISCONNECTED';
   String? _socketId;
   final Map<String, Channel> _channels = {};
@@ -76,6 +96,17 @@ class PusherClient implements ChannelHost {
   static StreamSubscription<Map<String, Object?>>? _eventsSubscription;
   static PusherPlatform? _wiredPlatform;
   static Completer<void>? _disposeAllDone;
+
+  /// Wall clock used for the background duration. Only for tests.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  /// How long the app must have been paused for a `CONNECTED` client to be
+  /// cycled on resume.
+  static const Duration _backgroundThreshold = Duration(seconds: 5);
+
+  /// How long to wait for `DISCONNECTED` during a resume cycle.
+  static const Duration _disconnectTimeout = Duration(seconds: 5);
 
   static String _nextInstanceId() => '$_isolateId-${++_counter}';
 
@@ -114,7 +145,9 @@ class PusherClient implements ChannelHost {
     _eventsSubscription = null;
     _wiredPlatform?.authorizeHandler = null;
     _wiredPlatform = null;
+    clock = DateTime.now;
     for (final client in _registry.values) {
+      client._removeObserver();
       await client._stateController.close();
       await client._errorController.close();
     }
@@ -164,7 +197,13 @@ class PusherClient implements ChannelHost {
   void _reportNativeError(Object error) {
     if (_disposed) return;
     final ConnectionError converted;
-    if (error is PlatformException) {
+    if (error is MissingPluginException) {
+      converted = ConnectionError(
+        message: _missingPluginMessage,
+        code: _missingPluginCode,
+        exception: error.toString(),
+      );
+    } else if (error is PlatformException) {
       converted = ConnectionError(
         message: error.message ?? error.code,
         code: error.code,
@@ -178,6 +217,26 @@ class PusherClient implements ChannelHost {
     }
     _log('Native call failed: $error');
     _emitError(converted);
+  }
+
+  static const String _missingPluginCode = 'MISSING_PLUGIN';
+  static const String _missingPluginMessage =
+      'The pusher_client native plugin is not registered on this platform. '
+      'Stop the app completely and rebuild it (hot reload and hot restart do '
+      'not register new plugins). If it still fails, this platform may not '
+      'be supported by pusher_client.';
+
+  /// Runs [op] on the queue; a [MissingPluginException] becomes a
+  /// [PusherException] with code `MISSING_PLUGIN`.
+  Future<void> _enqueueThrowing(Future<void> Function() op) async {
+    try {
+      await _enqueue(op);
+    } on MissingPluginException {
+      throw const PusherException(
+        _missingPluginMessage,
+        code: _missingPluginCode,
+      );
+    }
   }
 
   void _emitError(ConnectionError error) {
@@ -228,7 +287,7 @@ class PusherClient implements ChannelHost {
     String eventName,
     String data,
   ) =>
-      _enqueue(
+      _enqueueThrowing(
         () => PusherPlatform.instance.trigger(
           _instanceId,
           channelName,
@@ -245,6 +304,16 @@ class PusherClient implements ChannelHost {
       case 'connectionStateChange':
         final change = ConnectionStateChange.fromMap(map);
         _connectionState = change.currentState ?? _connectionState;
+        if (_connectionState == 'DISCONNECTED') {
+          final waiter = _awaitingDisconnected;
+          if (waiter != null && !waiter.isCompleted) waiter.complete();
+          if (_connectOnLateDisconnect) {
+            _connectOnLateDisconnect = false;
+            unawaited(_resumeConnect());
+          }
+        } else if (_connectionState != 'DISCONNECTING') {
+          _connectOnLateDisconnect = false;
+        }
         final socketId = map['socketId'];
         _socketId = socketId is String ? socketId : null;
         _emitStateChange(change);
@@ -287,12 +356,103 @@ class PusherClient implements ChannelHost {
     }
   }
 
+  // ---- reconnectOnResume ----------------------------------------------------
+
+  void _removeObserver() {
+    final observer = _observer;
+    if (observer == null) return;
+    _observer = null;
+    WidgetsBinding.instance.removeObserver(observer);
+  }
+
+  void _onLifecycle(AppLifecycleState state) {
+    if (_disposed) return;
+    if (state == AppLifecycleState.paused) {
+      _pausedAt ??= clock();
+    } else if (state == AppLifecycleState.resumed) {
+      final pausedAt = _pausedAt;
+      _pausedAt = null;
+      if (pausedAt == null || _cycleRunning || !_wantsConnection) return;
+      final elapsed = clock().difference(pausedAt);
+      switch (_connectionState) {
+        case 'DISCONNECTED':
+          unawaited(_resumeConnect());
+        case 'CONNECTED' when elapsed >= _backgroundThreshold:
+          unawaited(_resumeCycle());
+        default:
+          break;
+      }
+    }
+  }
+
+  // The app's last connect()/disconnect() decides. A connect() during a cycle
+  // must not cancel it: pusher-java ignores connect() while disconnecting, so
+  // the cycle's own connect() is what brings the connection back.
+  bool get _stillWanted => !_disposed && _wantsConnection;
+
+  Future<void> _resumeConnect() async {
+    try {
+      await _enqueue(() async {
+        if (!_stillWanted || _connectionState != 'DISCONNECTED') return;
+        await PusherPlatform.instance.connect(_instanceId);
+      });
+    } catch (e) {
+      _reportNativeError(e);
+    }
+  }
+
+  Future<void> _resumeCycle() async {
+    _cycleRunning = true;
+    final waiter = _awaitingDisconnected = Completer<void>();
+    try {
+      var disconnectSent = false;
+      // The queue is only held for the native call itself, never while
+      // waiting for the DISCONNECTED event.
+      await _enqueue(() async {
+        if (!_stillWanted || _connectionState != 'CONNECTED') return;
+        disconnectSent = true;
+        try {
+          await PusherPlatform.instance.disconnect(_instanceId);
+        } catch (e) {
+          disconnectSent = false;
+          _log('Disconnect during resume failed: $e');
+        }
+      });
+      if (disconnectSent && !_disposed) {
+        await waiter.future.timeout(
+          _disconnectTimeout,
+          onTimeout: () {
+            _connectOnLateDisconnect = _stillWanted;
+          },
+        );
+      }
+      await _enqueue(() async {
+        if (!_stillWanted) return;
+        // The app already reconnected.
+        if (_connectionState == 'CONNECTING' ||
+            _connectionState == 'RECONNECTING' ||
+            (_connectionState == 'CONNECTED' && waiter.isCompleted)) {
+          return;
+        }
+        await PusherPlatform.instance.connect(_instanceId);
+      });
+    } catch (e) {
+      _reportNativeError(e);
+    } finally {
+      if (identical(_awaitingDisconnected, waiter)) {
+        _awaitingDisconnected = null;
+      }
+      _cycleRunning = false;
+    }
+  }
+
   // ---- public API -------------------------------------------------------------
 
   /// Initiates a connection attempt using the client's existing connection
   /// details. Failures are reported through [onConnectionError].
   Future<void> connect() async {
     _ensureUsable();
+    _wantsConnection = true;
     await _connectNative();
   }
 
@@ -300,7 +460,11 @@ class PusherClient implements ChannelHost {
   /// resumes them.
   Future<void> disconnect() async {
     _ensureUsable();
-    await _enqueue(() => PusherPlatform.instance.disconnect(_instanceId));
+    _wantsConnection = false;
+    _connectOnLateDisconnect = false;
+    await _enqueueThrowing(
+      () => PusherPlatform.instance.disconnect(_instanceId),
+    );
   }
 
   /// Disconnects and releases the native instance. The client cannot be used
@@ -309,6 +473,9 @@ class PusherClient implements ChannelHost {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _removeObserver();
+    final waiter = _awaitingDisconnected;
+    if (waiter != null && !waiter.isCompleted) waiter.complete();
     _registry.remove(_instanceId);
     _channels.clear();
     _onStateChange = null;
@@ -354,7 +521,7 @@ class PusherClient implements ChannelHost {
     final channel = _channels.remove(channelName);
     if (channel == null) return;
     channel.markUnsubscribed();
-    await _enqueue(
+    await _enqueueThrowing(
       () => PusherPlatform.instance.unsubscribe(_instanceId, channelName),
     );
   }
@@ -424,4 +591,14 @@ class PusherClient implements ChannelHost {
     _ensureUsable();
     _auth = auth;
   }
+}
+
+class _LifecycleObserver with WidgetsBindingObserver {
+  _LifecycleObserver(this._client);
+
+  final PusherClient _client;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) =>
+      _client._onLifecycle(state);
 }
