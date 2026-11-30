@@ -1,3 +1,24 @@
+## 3.1.0 - Unreleased
+
+### Added
+
+* Windows support: a pure Dart implementation of the Pusher protocol on `dart:io` (no native code), covering public, private, presence and private-encrypted channels. Follow-up to #40.
+* `PusherOptions.reconnectOnResume` (default `false`): restores the connection promptly when the app returns to the foreground after being paused. It does not deliver events that were sent while the app was suspended; refetch state when `pusher:subscription_succeeded` fires and use push notifications for locked devices (#62).
+
+### Changed
+
+* A missing native plugin (`MissingPluginException`) is now reported as `MISSING_PLUGIN`, through `onConnectionError` or as a `PusherException` thrown by `disconnect`, `unsubscribe` and `trigger`, with a message telling you to stop the app and rebuild (#16, #44, #63).
+* New dependency: `pinenacl`, used for private-encrypted channels on Windows.
+
+### Documentation
+
+* How to trust a private CA or self-signed certificate on Android (network security config for the websocket, `SecurityContext` for the authorization request) (#55).
+* Client events cannot be sent on public channels; the README now explains the alternatives (#35).
+
+### Testing
+
+* Unit tests for the Dart implementation, and a Windows CI job that runs the integration suite.
+
 ## 3.0.1 - November 23, 2026
 
 ### Fixed

@@ -19,7 +19,7 @@ web) and their tests.
 | Force-unwraps / double `result` replies crash the app | Native validates and replies exactly once; errors are `PlatformException`s with stable codes | #38, #43, #49, PR 53 |
 | R8 strips pusher-java / gson classes in release | `consumer-rules.pro` shipped with the plugin | #3, #4, #14, #29 |
 | `host` + `cluster` both set ⇒ cluster wins ⇒ "App key not in this cluster" for self-hosted servers | Same rule as pusher-js: explicit `host` wins; otherwise `cluster`; otherwise Pusher default | #22, #33, #37 |
-| Only Android & iOS | Android, iOS, macOS (shared Darwin source), web (pusher-js) | #17, #40 |
+| Only Android & iOS | Android, iOS, macOS (shared Darwin source), web (pusher-js), Windows (pure Dart, since 3.1.0) | #17, #40 |
 
 ## 2. Public Dart API (lib/pusher_client.dart exports)
 
@@ -370,6 +370,91 @@ unexpected native exceptions. Unknown method names reply `notImplemented`.
 * `channelAuthorization.customHandler` → `authorizeHandler`.
 * Same event map shapes as §5 (pusher-js names `pusher:subscription_succeeded`
   data for presence differs — convert `members` to the §5.3 shape).
+
+### Windows (`lib/src/windows/`, `lib/src/channels/`)
+There is no official Pusher library for Windows, so it uses a pure Dart
+implementation of the [Pusher protocol](https://pusher.com/docs/channels/library_auth_reference/pusher-websockets-protocol/)
+(version 7) on `dart:io`.
+
+* `lib/src/windows/pusher_client_windows.dart`: `PusherClientWindows.registerWith()`
+  sets `PusherPlatform.instance = DartPusherPlatform()`. Registered through
+  `dartPluginClass` + `dartFileName`; there is no C++ code. Never import these
+  files from `lib/pusher_client.dart` (it would break web).
+* `lib/src/channels/dart_pusher_platform.dart`: `DartPusherPlatform implements
+  PusherPlatform` (instance registry, `NO_INSTANCE`, `init` replaces).
+  `dart_pusher_connection.dart`: one connection. `socket.dart`: a tiny socket
+  interface + injectable connector (default `dart:io` `WebSocket.connect` with a
+  **new `HttpClient` per attempt**, so `HttpOverrides` and proxies apply; close
+  the client when the attempt or socket ends). It must work unchanged on any
+  `dart:io` platform so it can be tested on macOS/Linux; no `Platform.isWindows`.
+* **URL**: `ws|wss://<host>:<port>/app/<key>?protocol=7&client=pusher_client-dart&version=<v>&flash=false`,
+  host rule from §4.1 (`ws-<cluster>.pusher.com`, default `ws.pusherapp.com`),
+  key percent-encoded.
+* **Generations**: every connect attempt / disconnect / dispose bumps a counter.
+  Each socket callback, timer and `await` continuation checks it and does
+  nothing when stale; a socket that opens late is closed. Never await the
+  websocket close handshake. A disposed instance emits nothing.
+* **States** (emit only real transitions, never on repeated calls):
+  `connect()` from `DISCONNECTED` => `CONNECTING`; from `RECONNECTING` => retry
+  now; otherwise no-op. `CONNECTED` only on `pusher:connection_established`
+  (30 s limit covering socket open + handshake). `disconnect()` =>
+  `DISCONNECTING` => `DISCONNECTED` immediately, cancels any retry.
+* **Lost connection or failed attempt**: emit `connectionError` for a failed
+  attempt, then `RECONNECTING`, staying there through all attempts until
+  `CONNECTED` or giving up. Delays 1, 2, 4... s capped at
+  `maxReconnectGapInSeconds`. `maxReconnectionAttempts` is the number of
+  **retries** (as in pusher-java): after the first failure or loss, retry that
+  many times, then => `DISCONNECTED`. The counter resets on `CONNECTED`. Close codes:
+  4000-4099 => no retry (`DISCONNECTED` + `connectionError` with the code,
+  unless the same code just arrived as `pusher:error`); 4200-4299 => first retry
+  without delay; everything else => normal back-off.
+* **Keep-alive**: idle limit = min(`activityTimeout`, server `activity_timeout`
+  in seconds x 1000). Any frame resets it. When idle send `pusher:ping`; no frame
+  within `pongTimeout` => drop the socket and reconnect. Answer `pusher:ping`.
+* **Subscriptions** survive disconnects. On each `CONNECTED`, (re)subscribe all
+  wanted channels, including ones that failed before. `subscribe` is idempotent
+  while pending/subscribed and retries a failed channel. Authorization uses
+  `authorizeHandler` with a 30 s limit. After it completes, discard the result
+  unless the **same** channel object is still wanted on the **same** generation
+  (signatures are bound to the socket id). Presence needs `channel_data`;
+  encrypted needs a base64 32-byte `shared_secret`, which is never sent to the
+  server. Failures => `pusher:subscription_error` (§5.3). `unsubscribe` sends
+  `pusher:unsubscribe` if a subscribe frame was sent on this connection.
+* **Events**: exactly the §5.3 shapes. One `subscription_succeeded` per
+  subscription per connection; tolerate missing `data`. Accept protocol payloads
+  as JSON strings **or** JSON values. Non-string `data` is JSON-encoded, missing
+  or null is `null`, numeric `user_id` becomes a string. Drop frames for unknown
+  channels, other `pusher_internal:*` events, binary and malformed frames.
+* **Encrypted channels**: `pinenacl` `SecretBox` (XSalsa20-Poly1305) on every
+  non-`pusher:` event. If decryption fails, re-authorize **once** for a new key
+  and retry (key rotation); if that fails emit `pusher:decryption_error`. Events
+  on one channel stay in order while this happens; other channels are not held
+  up. Forget the key on unsubscribe/dispose. Never deliver undecrypted data.
+* `trigger` requires a supported channel type, a `client-` name, `CONNECTED` and
+  a subscribed channel; otherwise `TRIGGER_ERROR`. `data` is sent as a string.
+* Logs through `dart:developer` only with `enableLogging`; never log signatures,
+  `channel_data`, secrets or event data.
+
+### Dart client behaviour on all platforms (3.1.0)
+* **`PusherOptions.reconnectOnResume`** (default `false`, Dart only, not sent to
+  native). When the app returns from `AppLifecycleState.paused` and the app wants
+  a connection (last call was `connect()`/autoConnect, not `disconnect()`):
+  `DISCONNECTED` => connect; `CONNECTED` after at least 5 s in the background =>
+  disconnect, wait for the `DISCONNECTED` event (max 5 s), connect, because the
+  OS may have killed the socket without reporting it; other states => leave
+  alone. Use wall-clock time (a `Stopwatch` can stop while the device sleeps).
+  Only one cycle runs at a time. The app's last `connect()`/`disconnect()`
+  decides the outcome; a `connect()` during a cycle must **not** cancel it,
+  because pusher-java ignores `connect()` while disconnecting. For the same
+  reason, if the 5 s wait times out, connect once anyway and again if a late
+  `DISCONNECTED` arrives while the connection is still wanted. The observer exists only when the option is on and is removed by
+  `dispose()`. Missed events cannot be recovered; subscriptions are renewed, so
+  apps should refetch on `pusher:subscription_succeeded`.
+* **`MissingPluginException`** from any native call is reported through
+  `onConnectionError` with code `MISSING_PLUGIN` and a message that says to stop
+  the app fully and rebuild (not hot reload/restart), and that the platform may
+  be unsupported. Calls that still throw (§2) throw `PusherException` with that
+  code and message.
 
 ## 9. Testing requirements
 
