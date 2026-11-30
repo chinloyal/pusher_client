@@ -1,4 +1,4 @@
-## 3.1.0 - Unreleased
+## 3.1.0 - November 29, 2026
 
 ### Added
 
