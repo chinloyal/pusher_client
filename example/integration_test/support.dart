@@ -9,6 +9,11 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pusher_client/pusher_client.dart';
+// Only used to run the pure Dart (Windows) implementation on other platforms.
+// ignore: implementation_imports
+import 'package:pusher_client/src/channels/dart_pusher_platform.dart';
+// ignore: implementation_imports
+import 'package:pusher_client/src/platform/pusher_platform.dart';
 
 const pusherHost =
     String.fromEnvironment('PUSHER_HOST', defaultValue: '127.0.0.1');
@@ -18,6 +23,16 @@ const pusherSecret =
     String.fromEnvironment('PUSHER_SECRET', defaultValue: 'app-secret');
 const pusherAppId =
     String.fromEnvironment('PUSHER_APP_ID', defaultValue: 'app-id');
+
+/// `--dart-define=PUSHER_DART_PLATFORM=true` runs the whole suite on the pure
+/// Dart implementation (the one Windows uses) instead of the platform's own.
+const usesDartPlatform = bool.fromEnvironment('PUSHER_DART_PLATFORM');
+
+/// Installs the pure Dart platform when requested. Call it first in `main()`,
+/// before any client is created.
+void configurePlatform() {
+  if (usesDartPlatform) PusherPlatform.instance = DartPusherPlatform();
+}
 
 const waitTimeout = Duration(seconds: 15);
 

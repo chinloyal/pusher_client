@@ -670,4 +670,123 @@ void main() {
   test('PusherPlatform.instance can be swapped', () {
     expect(PusherPlatform.instance, same(fake));
   });
+
+  group('MissingPluginException', () {
+    final missing = MissingPluginException('No implementation found');
+
+    Future<(PusherClient, List<ConnectionError>)> make() async {
+      final client = PusherClient('key', const PusherOptions());
+      final errors = <ConnectionError>[];
+      client.onConnectionError(errors.add);
+      await settle();
+      return (client, errors);
+    }
+
+    void expectMissing(List<ConnectionError> errors) {
+      expect(errors, isNotEmpty);
+      final e = errors.last;
+      expect(e.code, 'MISSING_PLUGIN');
+      expect(e.message, contains('rebuild'));
+      expect(e.exception, contains('No implementation found'));
+    }
+
+    test('init is reported', () async {
+      fake.failures['init'] = missing;
+      final errors = <ConnectionError>[];
+      final client = PusherClient('key', const PusherOptions());
+      client.onConnectionError(errors.add);
+      await settle();
+      expectMissing(errors);
+    });
+
+    test('disposeAll is reported', () async {
+      fake.failures['disposeAll'] = missing;
+      final errors = <ConnectionError>[];
+      final client = PusherClient('key', const PusherOptions());
+      client.onConnectionError(errors.add);
+      await settle();
+      expectMissing(errors);
+    });
+
+    test('connect is reported', () async {
+      fake.failures['connect'] = missing;
+      final errors = <ConnectionError>[];
+      final client = PusherClient('key', const PusherOptions());
+      client.onConnectionError(errors.add);
+      await settle();
+      expectMissing(errors);
+      errors.clear();
+      await client.connect();
+      expectMissing(errors);
+    });
+
+    test('subscribe is reported', () async {
+      final (client, errors) = await make();
+      fake.failures['subscribe'] = missing;
+      client.subscribe('a');
+      await settle();
+      expectMissing(errors);
+    });
+
+    test('disconnect throws PusherException', () async {
+      final (client, _) = await make();
+      fake.failures['disconnect'] = missing;
+      await expectLater(
+        client.disconnect(),
+        throwsA(isA<PusherException>()
+            .having((e) => e.code, 'code', 'MISSING_PLUGIN')
+            .having((e) => e.message, 'message', contains('rebuild'))),
+      );
+    });
+
+    test('unsubscribe throws PusherException', () async {
+      final (client, _) = await make();
+      client.subscribe('a');
+      await settle();
+      fake.failures['unsubscribe'] = missing;
+      await expectLater(
+        client.unsubscribe('a'),
+        throwsA(isA<PusherException>()
+            .having((e) => e.code, 'code', 'MISSING_PLUGIN')),
+      );
+    });
+
+    test('trigger throws PusherException', () async {
+      final (client, _) = await make();
+      final channel = client.subscribe('private-a');
+      await settle();
+      fake.emit({
+        'instanceId': idOf(fake),
+        'type': 'event',
+        'channelName': 'private-a',
+        'eventName': 'pusher:subscription_succeeded',
+        'data': '{}',
+      });
+      await settle();
+      fake.failures['trigger'] = missing;
+      await expectLater(
+        channel.trigger('client-x', 'd'),
+        throwsA(isA<PusherException>()
+            .having((e) => e.code, 'code', 'MISSING_PLUGIN')),
+      );
+    });
+
+    test('dispose stays quiet', () async {
+      final (client, errors) = await make();
+      fake.failures['dispose'] = missing;
+      await client.dispose();
+      expect(errors, isEmpty);
+    });
+
+    test('other PlatformExceptions are unchanged', () async {
+      final (client, _) = await make();
+      fake.failures['disconnect'] =
+          PlatformException(code: 'NO_INSTANCE', message: 'gone');
+      await expectLater(
+        client.disconnect(),
+        throwsA(isA<PlatformException>()
+            .having((e) => e.code, 'code', 'NO_INSTANCE')),
+      );
+    });
+  });
 }

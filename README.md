@@ -6,10 +6,11 @@
 ![Languages](https://img.shields.io/badge/languages-dart%20%7C%20kotlin%20%7C%20swift-blueviolet.svg)
 [![Twitter](https://img.shields.io/badge/twitter-@chinloyal-blue.svg?style=flat&logo=twitter)](https://twitter.com/chinloyal)
 
-A Pusher Channels client plugin for Flutter targeting Android, iOS, macOS and web. It wraps
+A Pusher Channels client plugin for Flutter targeting Android, iOS, macOS, Windows and web. It wraps
 [pusher-websocket-java](https://github.com/pusher/pusher-websocket-java) 2.4.5,
 [pusher-websocket-swift](https://github.com/pusher/pusher-websocket-swift) 10.1.x and, on the web,
-[pusher-js](https://github.com/pusher/pusher-js) 8.4.0.
+[pusher-js](https://github.com/pusher/pusher-js) 8.4.0. On Windows, where there is no official Pusher library, it
+uses a pure Dart implementation of the Pusher protocol.
 
 For tutorials and more in-depth information about Pusher Channels, visit the [official docs](https://pusher.com/docs/channels).
 
@@ -26,9 +27,19 @@ servers such as [soketi](https://soketi.app), [Laravel Reverb](https://reverb.la
 | Android | API 21 |
 | iOS | 13.0 |
 | macOS | 10.15 |
+| Windows | Windows 10 or newer (Flutter's own minimum) |
 | Web | any browser supported by pusher-js 8 |
 
-Requires Dart `^3.6.0` and Flutter `>=3.27.0`.
+Requires Dart `^3.6.0` and Flutter `>=3.27.0`. Linux is not supported.
+
+Libraries used on each platform:
+
+| Platform | Library |
+|---|---|
+| Android | pusher-websocket-java 2.4.5 |
+| iOS, macOS | pusher-websocket-swift 10.1.x |
+| Web | pusher-js 8.4.0 |
+| Windows | Pure Dart implementation of the Pusher protocol; no native library or extra setup |
 
 ## Table of Contents
 
@@ -45,7 +56,10 @@ Requires Dart `^3.6.0` and Flutter `>=3.27.0`.
 - [Connection state and errors](#connection-state-and-errors)
 - [Socket ID](#socket-id)
 - [Self-hosted servers](#self-hosted-servers)
+  - [Private or self-signed certificates](#private-or-self-signed-certificates)
+- [Background and lock screen](#background-and-lock-screen)
 - [Logging](#logging)
+- [Errors from a missing plugin (`MISSING_PLUGIN`)](#errors-from-a-missing-plugin-missing_plugin)
 - [Platform limitations](#platform-limitations)
 - [Troubleshooting](#troubleshooting)
 - [Migrating from 2.x](#migrating-from-2x)
@@ -54,7 +68,7 @@ Requires Dart `^3.6.0` and Flutter `>=3.27.0`.
 
 ```yaml
 dependencies:
-  pusher_client: ^3.0.0
+  pusher_client: ^3.1.0
 ```
 
 ```dart
@@ -109,6 +123,16 @@ Android API 21 or newer. Make sure `android/app/src/main/AndroidManifest.xml` de
 ```
 
 No ProGuard / R8 rules are needed: the plugin ships its own consumer rules.
+
+### Windows
+
+Nothing to set up. The Windows implementation is pure Dart on top of `dart:io`, so there is no native library to
+install and no C++ code. It supports every channel type, including private-encrypted channels, and honours
+`maxReconnectionAttempts` and `maxReconnectGapInSeconds`.
+
+Because it uses `dart:io` networking, `HttpOverrides` and `SecurityContext` (for example a custom trusted CA, see
+[Private or self-signed certificates](#private-or-self-signed-certificates)) apply to its websocket as well as to
+the authorization request.
 
 ### Web
 
@@ -218,6 +242,7 @@ through `onConnectionError` / `connectionErrors`. It throws an `ArgumentError` s
 | `pongTimeout` | `int` | `30000` | Milliseconds to wait for the pong before the connection is considered broken. |
 | `maxReconnectionAttempts` | `int` | `6` | Number of reconnect attempts after the socket failed. Ignored on web. |
 | `maxReconnectGapInSeconds` | `int` | `30` | Maximum delay between two reconnect attempts (the delay doubles from 1 second). Ignored on web. |
+| `reconnectOnResume` | `bool` | `false` | When the app returns to the foreground after being paused, restore the connection promptly. Does not deliver events that were sent while the app was suspended. See [Background and lock screen](#background-and-lock-screen). |
 
 Host resolution: if `host` is set the client connects to `host` on `wssPort` (when `encrypted`) or `wsPort`;
 otherwise if `cluster` is set it connects to `ws-<cluster>.pusher.com`; otherwise the library default is used. If
@@ -412,6 +437,15 @@ Rules:
 - A `String` is sent as-is; any other value (`Map`, `List`, number...) is JSON-encoded.
 - Breaking any of these rules throws a `PusherException` with `code == 'TRIGGER_ERROR'`.
 
+Client events on **public channels are not possible**. That is a rule of Pusher's protocol (the server rejects them),
+not a limitation of this plugin. If you need to send an event from the app to everyone on a public channel:
+
+- use a `private-` or `presence-` channel instead and send a client event on it, or
+- have the app call **your own server**, which triggers the public event through the Pusher server API (for example
+  with your backend's Pusher / Laravel broadcasting library).
+
+Never put your Pusher app secret in the app: anyone could extract it and publish to any channel.
+
 ## Connection state and errors
 
 ```dart
@@ -470,8 +504,8 @@ When you run the server on your development machine and the app on the **Android
 reachable as `10.0.2.2` (use `host: '10.0.2.2'`); on the iOS simulator and on macOS use `localhost`. On a real
 device use your machine's LAN IP or a real domain.
 
-Self-signed certificates: browsers, iOS and Android reject them. Use plain `ws://` in development or install a
-trusted development CA.
+For self-signed or private-CA certificates see [Private or self-signed certificates](#private-or-self-signed-certificates)
+below. In development you can also use plain `ws://`.
 
 Plain `http://` auth endpoints on Android: Android 9+ blocks cleartext HTTP by default, which also applies to the
 plugin's Dart-side authorization request. For local development allow it, e.g. in
@@ -491,25 +525,161 @@ laravel-websockets) leave it out for public and private channels.
   pusher-websocket-java when such a server confirms the subscription (an upstream library bug), so use encrypted
   channels only with servers that include `data` (such as Pusher Channels).
 
+### Private or self-signed certificates
+
+If your TLS server uses a certificate that is not signed by a publicly trusted CA, the connection is rejected by
+default. On Android the websocket fails with `CertPathValidatorException: Trust anchor for certification path not
+found`.
+
+First check the basics:
+
+- The server must send its **full certificate chain**. A missing intermediate certificate is a common cause of this
+  error, even on public servers.
+- The certificate must cover the host name or IP address you connect to (its `subjectAltName`).
+
+If the chain is complete and you use a private CA, **two separate settings are needed on Android**, because the
+websocket and the authorization request use different trust stores.
+
+**1. The websocket (Android).** Put your CA certificate (PEM) in `android/app/src/main/res/raw/my_ca.pem`, create
+`android/app/src/main/res/xml/network_security_config.xml`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <domain-config>
+        <domain includeSubdomains="true">ws.example.com</domain>
+        <trust-anchors>
+            <certificates src="system"/>
+            <certificates src="@raw/my_ca"/>
+        </trust-anchors>
+    </domain-config>
+</network-security-config>
+```
+
+and reference it from the `<application>` tag in `android/app/src/main/AndroidManifest.xml`:
+
+```xml
+<application android:networkSecurityConfig="@xml/network_security_config" ...>
+```
+
+Once a `networkSecurityConfig` is present it controls the cleartext settings too on modern Android. If you also need
+plain `ws://` / `http://` to some hosts, set `cleartextTrafficPermitted` in that file.
+
+**2. The authorization request and your own `dart:io` calls.** `PusherAuth` makes its request with `dart:io`, which
+does not use the Android network security config. Add the CA to Dart's default security context before you create the
+client. Declare the CA as an asset in `pubspec.yaml`:
+
+```yaml
+flutter:
+  assets:
+    - assets/my_ca.pem
+```
+
+```dart
+import 'dart:io';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:pusher_client/pusher_client.dart';
+
+Future<PusherClient> createClient() async {
+  final pem = await rootBundle.load('assets/my_ca.pem');
+  SecurityContext.defaultContext.setTrustedCertificatesBytes(
+    pem.buffer.asUint8List(pem.offsetInBytes, pem.lengthInBytes),
+  );
+
+  return PusherClient(
+    'app-key',
+    PusherOptions(
+      host: 'ws.example.com',
+      wssPort: 443,
+      auth: PusherAuth('https://ws.example.com/broadcasting/auth'),
+    ),
+  );
+}
+```
+
+These two settings were verified on an Android 15 emulator with pusher_client 3.0.1, a private CA and a TLS soketi
+server: without them the websocket failed with the error above, the network security config fixed the websocket, and
+adding the CA to `SecurityContext` fixed the Dart authorization request (the network security config did not change
+that request's result). `HttpOverrides` does not affect the Android websocket.
+
+**Windows.** The websocket uses `dart:io` too, so step 2 alone should be enough. This follows from the
+implementation; it has not been tested.
+
+**iOS and macOS** use the system trust store: the CA must be installed on the device or Mac and trusted there.
+
+Do not use `badCertificateCallback` that always returns `true` in production: it turns TLS verification off, so
+anyone on the network can impersonate your server.
+
+## Background and lock screen
+
+Channels is a websocket service. iOS suspends apps shortly after the device is locked or the app is backgrounded, and
+the socket is closed or silently dies. Events sent to your channels while the app is suspended **cannot be
+delivered over the websocket and are not replayed** when the app returns. For events that must reach a locked or
+backgrounded device, use push notifications (FCM / APNs).
+
+What you can do is get the connection back quickly when the user returns. Set `reconnectOnResume: true`: when the app
+comes back to the foreground, a disconnected client connects again, and a connected client that was in the
+background for at least 5 seconds reconnects (the OS may have killed the socket without telling the app). If you
+called `disconnect()` yourself the client stays disconnected. Other states are left alone.
+
+Subscriptions are renewed on reconnect, so refetch whatever you may have missed when `pusher:subscription_succeeded`
+fires again:
+
+```dart
+final pusher = PusherClient(
+  'YOUR_APP_KEY',
+  const PusherOptions(cluster: 'mt1', reconnectOnResume: true),
+);
+
+final channel = pusher.subscribe('orders');
+channel.bind('pusher:subscription_succeeded', (PusherEvent event) {
+  // Fires on the first subscribe and after every reconnect.
+  refetchOrders();
+});
+channel.bind('order-updated', (PusherEvent event) {
+  print(event.data);
+});
+
+Future<void> refetchOrders() async {
+  // Load the current state from your API.
+}
+```
+
+## Errors from a missing plugin (`MISSING_PLUGIN`)
+
+If the native side of the plugin is not part of the running app, the failure is reported as a `PusherException` /
+`ConnectionError` with the code `MISSING_PLUGIN` instead of a raw `MissingPluginException`. During connect and other
+background work it arrives through `onConnectionError`; `disconnect()`, `unsubscribe()` and `trigger()` throw a
+`PusherException` with that code.
+
+The fix is to **stop the app completely and rebuild it** (`flutter run` again; `flutter clean` if it persists). Hot
+reload and hot restart do not load newly added native code. If it still happens after a rebuild, check that the
+platform you run on is one the plugin supports (Android, iOS, macOS, Windows, web).
+
 ## Logging
 
 `enableLogging` is `false` by default. Pass `enableLogging: true` to log plugin and native activity (visible in
-`flutter run` output, logcat and the browser console).
+`flutter run` output, logcat and the browser console). On Windows (and any platform using the Dart implementation)
+logs go through `dart:developer`, so they show up in `flutter run` output and DevTools.
 
 ## Platform limitations
 
 - **Web ignores `maxReconnectionAttempts` and `maxReconnectGapInSeconds`**; pusher-js manages reconnection itself.
 - **`pusher:decryption_error` is not emitted on web.**
 - **No delivery in the background.** Channels is a websocket service: when the OS suspends or kills your app
-  (backgrounded on iOS, device locked, app terminated) the socket is closed and events are not delivered. Use push
-  notifications (FCM / APNs) to wake the app and then reconnect.
-- Client events can only be sent on private and presence channels (a Pusher protocol rule).
+  (backgrounded on iOS, device locked, app terminated) the socket is closed and events are not delivered or
+  replayed later. Use push notifications (FCM / APNs) for those, and `reconnectOnResume: true` to restore the
+  connection promptly when the user returns. See [Background and lock screen](#background-and-lock-screen).
+- Client events can only be sent on private and presence channels (a Pusher protocol rule, not a plugin limitation).
+- Linux is not supported.
 
 ## Troubleshooting
 
-- **`MissingPluginException(No implementation found for method init ...)`** - the native side of the plugin was
-  not part of the running app, for example because you added the plugin and only hot restarted. Stop the app and do
-  a full rebuild (`flutter run` again; if it persists, `flutter clean`).
+- **`MISSING_PLUGIN` error / `MissingPluginException(No implementation found for method init ...)`** - the native
+  side of the plugin was not part of the running app, for example because you added the plugin and only hot
+  reloaded or restarted. Stop the app completely and rebuild (`flutter run` again; if it persists, `flutter clean`).
+  See [Errors from a missing plugin](#errors-from-a-missing-plugin-missing_plugin).
 - **"App key ... not in this cluster. Did you forget to specify the cluster?" (error code 4001)** - the client is
   talking to Pusher Channels cloud with the wrong cluster, or to a self-hosted server it did not intend to. Set the
   correct `cluster`, or set `host` (and `wsPort`/`wssPort`/`encrypted`) for self-hosted servers.
@@ -520,11 +690,15 @@ laravel-websockets) leave it out for public and private channels.
   and that your bearer token is current (`updateAuth`).
 - **Events are not received** - the event name must match exactly what the server sends. With Laravel, set
   `broadcastAs()` or bind the full namespaced class name.
-- **Android: `CertPathValidatorException: Trust anchor for certification path not found`** - the server (or auth
-  endpoint) presents a self-signed certificate or an incomplete chain. Fix the certificate chain (serve the
-  intermediate certificates); Dart's `HttpOverrides` does not affect the Android websocket.
+- **Android: `CertPathValidatorException: Trust anchor for certification path not found`** - the server presents a
+  certificate Android does not trust. Make sure it sends the full chain (including intermediates); for a private CA
+  follow [Private or self-signed certificates](#private-or-self-signed-certificates). Dart's `HttpOverrides` does not
+  affect the Android websocket.
 - **Android release build crashes** - make sure you are on 3.x; the consumer ProGuard rules are included.
-- **Events stop when the app is in the background** - see [Platform limitations](#platform-limitations).
+- **Events stop or are missed when the app is in the background or the device is locked** - see
+  [Background and lock screen](#background-and-lock-screen) (`reconnectOnResume`, push notifications).
+- **Client events on a public channel fail** - not possible in Pusher's protocol; see
+  [Triggering client events](#triggering-client-events).
 
 ## Migrating from 2.x
 

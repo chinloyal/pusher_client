@@ -21,6 +21,9 @@ class FakePlatform extends PusherPlatform {
   AuthorizeHandler? handler;
   String? socketIdResult;
 
+  /// Called as soon as a call is recorded, before gates and failures.
+  void Function(String method)? onCall;
+
   @override
   Stream<Map<String, Object?>> get events => controller.stream;
 
@@ -29,6 +32,7 @@ class FakePlatform extends PusherPlatform {
 
   Future<void> _record(String method, [List<Object?> args = const []]) async {
     calls.add(Call(method, args));
+    onCall?.call(method);
     final gate = gates[method];
     if (gate != null) await gate.future;
     final failure = failures[method];

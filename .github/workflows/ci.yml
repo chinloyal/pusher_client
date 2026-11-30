@@ -104,6 +104,33 @@ jobs:
         working-directory: example
         run: flutter build macos --debug
 
+  windows:
+    name: Windows (build, unit and integration tests)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # soketi (the local Pusher server) needs Node 18.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Unit tests
+        run: flutter test
+      - name: Build example
+        working-directory: example
+        run: flutter build windows --debug
+      - name: Integration tests against soketi
+        shell: bash
+        working-directory: example
+        env:
+          SOKETI_STOCK: '1'
+        run: NODE18="$(command -v node)" ./integration_test/run.sh windows
+
   web:
     name: Web (build)
     runs-on: ubuntu-latest

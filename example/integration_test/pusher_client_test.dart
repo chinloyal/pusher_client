@@ -11,9 +11,13 @@ import 'package:pusher_client/pusher_client.dart';
 
 import 'support.dart';
 
-/// Android, iOS and macOS report the sender's user id on presence client events.
-final bool platformReportsClientEventUserId =
-    Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+/// Everything except the web reports the sender's user id on presence client
+/// events (Windows and the pure Dart implementation read the frame's `user_id`).
+final bool platformReportsClientEventUserId = usesDartPlatform ||
+    Platform.isAndroid ||
+    Platform.isIOS ||
+    Platform.isMacOS ||
+    Platform.isWindows;
 
 PusherAuthorizer userAuthorizer(String userId, [Object? info]) =>
     (channel, socketId) async => authData(
@@ -27,6 +31,7 @@ PusherAuthorizer userAuthorizer(String userId, [Object? info]) =>
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  configurePlatform();
 
   group('connection', () {
     testWidgets('connect, disconnect and reconnect', (tester) async {

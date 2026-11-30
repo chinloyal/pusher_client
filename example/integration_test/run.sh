@@ -10,7 +10,10 @@
 #                 or 10.0.2.2 for Android emulators)
 #   PORT          soketi port (default 6001)
 #   SOKETI_DIR    where soketi 1.6.1 is installed (default ~/.cache/pusher_client_soketi)
-#   SOKETI_STOCK=1 do not patch soketi (see below)
+#   SOKETI_STOCK=1 do not patch soketi (see below; use a separate SOKETI_DIR
+#                 if that copy has been patched before)
+#   DART_PLATFORM=1 use the pure Dart implementation (the one Windows uses)
+#                 instead of the native one, e.g. to test it on macOS
 #
 # soketi 1.6.1 sends pusher_internal:subscription_succeeded for public/private
 # channels without the "data" field that Pusher always includes ("{}"). That
@@ -134,4 +137,5 @@ flutter test integration_test -d "$DEVICE" \
   --dart-define=PUSHER_PORT="$PORT" \
   --dart-define=PUSHER_KEY="$APP_KEY" \
   --dart-define=PUSHER_SECRET="$APP_SECRET" \
-  --dart-define=PUSHER_APP_ID="$APP_ID"
+  --dart-define=PUSHER_APP_ID="$APP_ID" \
+  --dart-define=PUSHER_DART_PLATFORM="$([[ "${DART_PLATFORM:-}" == "1" ]] && echo true || echo false)"
