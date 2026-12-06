@@ -3,6 +3,12 @@
 ### Added
 
 * Linux support (same pure Dart implementation as Windows). Apps need Flutter's Linux desktop prerequisites (GTK 3 etc.) like any Linux Flutter app.
+* `PusherOptions.path`: a path prefix for the websocket URL (`/ws` gives `wss://host/ws/app/<key>`), for servers behind a reverse proxy. Supported on Android, iOS, macOS, web, Windows and Linux.
+* [Laravel guide](doc/laravel.md): Reverb and Sanctum setup, channel and event names, presence, whispers, sub-paths and a checklist for 403s and missing events, tested against Laravel 12 with Reverb 1.14.
+
+### Fixed
+
+* iOS/macOS: `pusher:error` messages whose `data` is a JSON string (Laravel Reverb sends them that way, e.g. code 4301 "client messaging not enabled" or 4200 "Invalid message format") were dropped instead of reaching `onConnectionError`.
 
 ## 3.1.0 - November 29, 2026
 
