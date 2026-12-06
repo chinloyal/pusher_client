@@ -1,8 +1,9 @@
 name: pusher_client
 description: >-
-  A Pusher Channels client for Flutter on Android, iOS, macOS, Windows and web,
+  A Pusher Channels client for Flutter on Android, iOS, macOS, Windows, Linux
+  and web,
   with private, presence and end-to-end encrypted channels.
-version: 3.1.0
+version: 3.2.0
 homepage: https://github.com/chinloyal/pusher_client
 repository: https://github.com/chinloyal/pusher_client
 issue_tracker: https://github.com/chinloyal/pusher_client/issues
@@ -48,6 +49,9 @@ flutter:
       windows:
         dartPluginClass: PusherClientWindows
         dartFileName: src/windows/pusher_client_windows.dart
+      linux:
+        dartPluginClass: PusherClientLinux
+        dartFileName: src/linux/pusher_client_linux.dart
       web:
         pluginClass: PusherClientWeb
         fileName: src/web/pusher_client_web.dart

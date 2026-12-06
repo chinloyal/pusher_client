@@ -6,7 +6,7 @@
 ![Languages](https://img.shields.io/badge/languages-dart%20%7C%20kotlin%20%7C%20swift-blueviolet.svg)
 [![Twitter](https://img.shields.io/badge/twitter-@chinloyal-blue.svg?style=flat&logo=twitter)](https://twitter.com/chinloyal)
 
-A Pusher Channels client plugin for Flutter targeting Android, iOS, macOS, Windows and web. It wraps
+A Pusher Channels client plugin for Flutter targeting Android, iOS, macOS, Windows, Linux and web. It wraps
 [pusher-websocket-java](https://github.com/pusher/pusher-websocket-java) 2.4.5,
 [pusher-websocket-swift](https://github.com/pusher/pusher-websocket-swift) 10.1.x and, on the web,
 [pusher-js](https://github.com/pusher/pusher-js) 8.4.0. On Windows, where there is no official Pusher library, it
@@ -28,9 +28,10 @@ servers such as [soketi](https://soketi.app), [Laravel Reverb](https://reverb.la
 | iOS | 13.0 |
 | macOS | 10.15 |
 | Windows | Windows 10 or newer (Flutter's own minimum) |
+| Linux | Any distribution supported by Flutter's Linux desktop (GTK 3) |
 | Web | any browser supported by pusher-js 8 |
 
-Requires Dart `^3.6.0` and Flutter `>=3.27.0`. Linux is not supported.
+Requires Dart `^3.6.0` and Flutter `>=3.27.0`. Apps need Flutter's Linux desktop prerequisites (GTK 3, clang, CMake, Ninja, pkg-config) like any Linux Flutter app.
 
 Libraries used on each platform:
 
@@ -39,7 +40,7 @@ Libraries used on each platform:
 | Android | pusher-websocket-java 2.4.5 |
 | iOS, macOS | pusher-websocket-swift 10.1.x |
 | Web | pusher-js 8.4.0 |
-| Windows | Pure Dart implementation of the Pusher protocol; no native library or extra setup |
+| Windows, Linux | Pure Dart implementation of the Pusher protocol; no native library or extra setup |
 
 ## Table of Contents
 
@@ -68,7 +69,7 @@ Libraries used on each platform:
 
 ```yaml
 dependencies:
-  pusher_client: ^3.1.0
+  pusher_client: ^3.2.0
 ```
 
 ```dart
@@ -123,6 +124,10 @@ Android API 21 or newer. Make sure `android/app/src/main/AndroidManifest.xml` de
 ```
 
 No ProGuard / R8 rules are needed: the plugin ships its own consumer rules.
+
+### Linux
+
+Nothing to set up beyond [Flutter's Linux desktop prerequisites](https://docs.flutter.dev/platform-integration/linux/building) (GTK 3 development files, clang, CMake, Ninja, pkg-config), which any Linux Flutter app needs. Linux uses the same pure Dart implementation as Windows (see below), so there is no native library to install. New in 3.2.0: CI builds the example app on Linux and runs the same integration suite as on the other platforms.
 
 ### Windows
 
@@ -606,6 +611,8 @@ that request's result). `HttpOverrides` does not affect the Android websocket.
 **Windows.** The websocket uses `dart:io` too, so step 2 alone should be enough. This follows from the
 implementation; it has not been tested.
 
+**Linux.** Same as Windows: the websocket uses `dart:io`, so step 2 alone should be enough (untested).
+
 **iOS and macOS** use the system trust store: the CA must be installed on the device or Mac and trusted there.
 
 Do not use `badCertificateCallback` that always returns `true` in production: it turns TLS verification off, so
@@ -655,12 +662,12 @@ background work it arrives through `onConnectionError`; `disconnect()`, `unsubsc
 
 The fix is to **stop the app completely and rebuild it** (`flutter run` again; `flutter clean` if it persists). Hot
 reload and hot restart do not load newly added native code. If it still happens after a rebuild, check that the
-platform you run on is one the plugin supports (Android, iOS, macOS, Windows, web).
+platform you run on is one the plugin supports (Android, iOS, macOS, Windows, Linux, web).
 
 ## Logging
 
 `enableLogging` is `false` by default. Pass `enableLogging: true` to log plugin and native activity (visible in
-`flutter run` output, logcat and the browser console). On Windows (and any platform using the Dart implementation)
+`flutter run` output, logcat and the browser console). On Windows and Linux (and any platform using the Dart implementation)
 logs go through `dart:developer`, so they show up in `flutter run` output and DevTools.
 
 ## Platform limitations
@@ -672,7 +679,6 @@ logs go through `dart:developer`, so they show up in `flutter run` output and De
   replayed later. Use push notifications (FCM / APNs) for those, and `reconnectOnResume: true` to restore the
   connection promptly when the user returns. See [Background and lock screen](#background-and-lock-screen).
 - Client events can only be sent on private and presence channels (a Pusher protocol rule, not a plugin limitation).
-- Linux is not supported.
 
 ## Troubleshooting
 
