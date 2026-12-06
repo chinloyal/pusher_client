@@ -1,6 +1,6 @@
 # Integration tests
 
-End-to-end tests that run the real plugin (native Android / iOS / macOS code, or the pure Dart implementation on Windows)
+End-to-end tests that run the real plugin (native Android / iOS / macOS code, or the pure Dart implementation on Windows and Linux)
 against a local [soketi](https://docs.soketi.app) server, which speaks the
 Pusher protocol. Channel authorization is signed locally in Dart and events are
 triggered through the signed Pusher REST API, so no Pusher account is needed.
@@ -34,7 +34,20 @@ cd example
 integration_test/run.sh windows
 ```
 
-Windows uses the pure Dart implementation. To exercise that same implementation on another desktop, set
+Windows uses the pure Dart implementation.
+
+## Linux
+
+Needs Flutter's Linux desktop prerequisites and a display (use `xvfb-run -a` on a headless machine):
+
+```sh
+cd example
+xvfb-run -a integration_test/run.sh linux
+```
+
+Linux uses the same pure Dart implementation as Windows (not yet run anywhere except by CI).
+
+To exercise that same implementation on another desktop, set
 `DART_PLATFORM=1`, for example:
 
 ```sh

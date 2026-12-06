@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pusher_client/pusher_client.dart';
-// Only used to run the pure Dart (Windows) implementation on other platforms.
+// Only used to run the pure Dart (Windows and Linux) implementation on other platforms.
 // ignore: implementation_imports
 import 'package:pusher_client/src/channels/dart_pusher_platform.dart';
 // ignore: implementation_imports

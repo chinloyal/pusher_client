@@ -1,6 +1,6 @@
 # pusher_client example
 
-A demo app for the `pusher_client` plugin. It runs on Android, iOS, macOS, Windows and web and is configured with
+A demo app for the `pusher_client` plugin. It runs on Android, iOS, macOS, Windows, Linux and web and is configured with
 `--dart-define` values (nothing secret is stored in the source).
 
 | Define | Meaning | Example |
@@ -45,7 +45,7 @@ flutter run -d macos \
 
 Host names per target:
 
-- iOS simulator, macOS, Windows, web: `localhost`
+- iOS simulator, macOS, Windows, Linux, web: `localhost`
 - Android emulator: `10.0.2.2`
 - Physical device: your computer's LAN IP address
 
@@ -66,6 +66,21 @@ flutter run -d windows \
 
 Windows uses the pure Dart implementation of the Pusher protocol, so there is nothing extra to install besides the
 Flutter Windows desktop toolchain.
+
+## Linux
+
+```sh
+cd example
+flutter run -d linux \
+  --dart-define=PUSHER_KEY=app-key \
+  --dart-define=PUSHER_HOST=localhost \
+  --dart-define=PUSHER_PORT=6001 \
+  --dart-define=PUSHER_TLS=false \
+  --dart-define=AUTH_ENDPOINT=http://localhost:3000/pusher/auth
+```
+
+Linux uses the same pure Dart implementation as Windows, so there is nothing extra to install besides Flutter's Linux
+desktop prerequisites (GTK 3, clang, CMake, Ninja, pkg-config).
 
 ## Integration tests
 

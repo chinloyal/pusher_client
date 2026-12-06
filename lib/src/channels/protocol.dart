@@ -5,7 +5,7 @@ import 'dart:convert';
 
 /// The package version sent as `version=` (kept equal to pubspec.yaml; a test
 /// checks it).
-const String pusherClientVersion = '3.1.0';
+const String pusherClientVersion = '3.2.0';
 
 /// Pusher protocol version.
 const int pusherProtocolVersion = 7;

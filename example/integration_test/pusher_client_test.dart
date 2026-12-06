@@ -12,12 +12,13 @@ import 'package:pusher_client/pusher_client.dart';
 import 'support.dart';
 
 /// Everything except the web reports the sender's user id on presence client
-/// events (Windows and the pure Dart implementation read the frame's `user_id`).
+/// events (Windows, Linux and the pure Dart implementation read the frame's `user_id`).
 final bool platformReportsClientEventUserId = usesDartPlatform ||
     Platform.isAndroid ||
     Platform.isIOS ||
     Platform.isMacOS ||
-    Platform.isWindows;
+    Platform.isWindows ||
+    Platform.isLinux;
 
 PusherAuthorizer userAuthorizer(String userId, [Object? info]) =>
     (channel, socketId) async => authData(

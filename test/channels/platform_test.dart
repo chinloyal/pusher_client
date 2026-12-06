@@ -7,6 +7,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pusher_client/src/channels/dart_pusher_platform.dart';
 import 'package:pusher_client/src/platform/pusher_platform.dart';
+import 'package:pusher_client/src/linux/pusher_client_linux.dart';
 import 'package:pusher_client/src/windows/pusher_client_windows.dart';
 
 import 'rig.dart';
@@ -249,6 +250,16 @@ void main() {
       final previous = PusherPlatform.instance;
       addTearDown(() => PusherPlatform.instance = previous);
       PusherClientWindows.registerWith();
+      expect(PusherPlatform.instance, isA<DartPusherPlatform>());
+      expect(PusherPlatform.instance, isNot(same(previous)));
+    });
+  });
+
+  group('PusherClientLinux', () {
+    test('registerWith installs the pure Dart platform', () {
+      final previous = PusherPlatform.instance;
+      addTearDown(() => PusherPlatform.instance = previous);
+      PusherClientLinux.registerWith();
       expect(PusherPlatform.instance, isA<DartPusherPlatform>());
       expect(PusherPlatform.instance, isNot(same(previous)));
     });

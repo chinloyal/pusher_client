@@ -1,3 +1,9 @@
+## 3.2.0 - Unreleased
+
+### Added
+
+* Linux support (same pure Dart implementation as Windows). Apps need Flutter's Linux desktop prerequisites (GTK 3 etc.) like any Linux Flutter app.
+
 ## 3.1.0 - November 29, 2026
 
 ### Added

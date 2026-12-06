@@ -19,7 +19,7 @@ web) and their tests.
 | Force-unwraps / double `result` replies crash the app | Native validates and replies exactly once; errors are `PlatformException`s with stable codes | #38, #43, #49, PR 53 |
 | R8 strips pusher-java / gson classes in release | `consumer-rules.pro` shipped with the plugin | #3, #4, #14, #29 |
 | `host` + `cluster` both set ⇒ cluster wins ⇒ "App key not in this cluster" for self-hosted servers | Same rule as pusher-js: explicit `host` wins; otherwise `cluster`; otherwise Pusher default | #22, #33, #37 |
-| Only Android & iOS | Android, iOS, macOS (shared Darwin source), web (pusher-js), Windows (pure Dart, since 3.1.0) | #17, #40 |
+| Only Android & iOS | Android, iOS, macOS (shared Darwin source), web (pusher-js), Windows (pure Dart, since 3.1.0), Linux (same code, since 3.2.0) | #17, #40 |
 
 ## 2. Public Dart API (lib/pusher_client.dart exports)
 
@@ -370,6 +370,12 @@ unexpected native exceptions. Unknown method names reply `notImplemented`.
 * `channelAuthorization.customHandler` → `authorizeHandler`.
 * Same event map shapes as §5 (pusher-js names `pusher:subscription_succeeded`
   data for presence differs — convert `members` to the §5.3 shape).
+
+### Linux (`lib/src/linux/`, since 3.2.0)
+Same pure Dart implementation as Windows: `PusherClientLinux.registerWith()` sets
+`PusherPlatform.instance = DartPusherPlatform()`, registered through
+`dartPluginClass` + `dartFileName`. No C/C++ plugin code; never import it from
+`lib/pusher_client.dart`. Everything in the Windows section applies.
 
 ### Windows (`lib/src/windows/`, `lib/src/channels/`)
 There is no official Pusher library for Windows, so it uses a pure Dart
