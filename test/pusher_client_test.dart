@@ -121,6 +121,34 @@ void main() {
     });
   });
 
+  group('path option', () {
+    test('invalid paths are rejected by the constructor', () {
+      for (final path in ['/a?b', '/a#b', '/a%20b', '/a b', 'http://x', '//']) {
+        expect(
+          () => PusherClient('k', PusherOptions(path: path)),
+          throwsArgumentError,
+          reason: path,
+        );
+      }
+    });
+
+    test('normalised path is sent in the init options', () async {
+      PusherClient('k', const PusherOptions(host: 'h', path: 'ws/'));
+      await settle();
+      final init = fake.calls.firstWhere((c) => c.method == 'init');
+      final options = init.args[2]! as Map;
+      expect(options['path'], '/ws');
+    });
+
+    test('the host error points to path', () {
+      expect(
+        () => PusherClient('k', const PusherOptions(host: 'a/b')),
+        throwsA(isA<ArgumentError>().having(
+            (e) => e.toString(), 'message', contains('PusherOptions.path'))),
+      );
+    });
+  });
+
   group('connection state and errors', () {
     test('state events update state, socketId, callback and stream', () async {
       final client = PusherClient('k', const PusherOptions());

@@ -377,6 +377,41 @@ void main() {
     });
   });
 
+  group('custom path', () {
+    testWidgets('custom path through a reverse proxy', (tester) async {
+      final proxy = await PrefixProxy.start('/pfx');
+      final options = PusherOptions(
+        host: '127.0.0.1',
+        wsPort: proxy.port,
+        encrypted: false,
+        path: '/pfx',
+      );
+
+      final t = TestClient(options);
+      await t.waitConnected();
+      expect(proxy.accepted, 1);
+      final name = 'test-path-${unique()}';
+      final rec = await subscribeAndWait(t.client.subscribe(name));
+      await restTrigger(name, 'via-proxy', 'hello through /pfx');
+      expect((await rec.waitFor('via-proxy')).data, 'hello through /pfx');
+
+      // Without the prefix the proxy answers 404 and the client never connects.
+      final plain = TestClient(PusherOptions(
+        host: '127.0.0.1',
+        wsPort: proxy.port,
+        encrypted: false,
+        maxReconnectionAttempts: 1,
+      ));
+      await waitUntil(() => proxy.rejected.contains('/app/$pusherKey'),
+          'the proxy to reject /app/$pusherKey (${proxy.rejected})');
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(plain.callbackStates, isNot(contains('CONNECTED')));
+      expect(plain.client.connectionState, isNot('CONNECTED'));
+      expect(plain.client.socketId, isNull);
+      expect(proxy.accepted, 1);
+    });
+  });
+
   group('lifecycle and isolation', () {
     testWidgets('dispose makes the client unusable; a new one works',
         (tester) async {

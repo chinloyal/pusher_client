@@ -21,7 +21,7 @@ class PusherClient implements ChannelHost {
   /// Creates a client for [appKey].
   ///
   /// Throws an [ArgumentError] if `options.host` is not a bare hostname (it
-  /// contains `://`, `/` or `:`). Native failures during initialisation or
+  /// contains `://`, `/` or `:`) or `options.path` is not a valid path prefix. Native failures during initialisation or
   /// connect are reported through [onConnectionError], never thrown.
   PusherClient(
     this.appKey,
@@ -37,9 +37,12 @@ class PusherClient implements ChannelHost {
       throw ArgumentError.value(
         host,
         'options.host',
-        'Must be a bare hostname without scheme, port or path',
+        'Must be a bare hostname without scheme, port or path. '
+            'Use PusherOptions.path for a path prefix and wsPort/wssPort for '
+            'the port',
       );
     }
+    normalizeWebsocketPath(options.path);
     _ensureWired();
     _registry[_instanceId] = this;
     _tail = _initialize();

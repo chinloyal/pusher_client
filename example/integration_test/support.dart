@@ -313,3 +313,72 @@ class AuthServer {
     });
   }
 }
+
+/// A reverse proxy running inside the test process: it accepts websocket
+/// upgrades only on `/<prefix>/app/<key>`, answers 404 for everything else and
+/// pipes frames to the real server at `ws://$pusherHost:$pusherPort/app/<key>`.
+/// It listens on 127.0.0.1, which the app can always reach, even on an
+/// Android emulator.
+class PrefixProxy {
+  PrefixProxy._(this._server, this.prefix, this.key) {
+    _server.listen(_handle);
+  }
+
+  static Future<PrefixProxy> start(String prefix,
+      {String key = pusherKey}) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final proxy = PrefixProxy._(server, prefix, key);
+    addTearDown(proxy.close);
+    return proxy;
+  }
+
+  final HttpServer _server;
+
+  /// The accepted prefix, e.g. `/pfx`.
+  final String prefix;
+  final String key;
+
+  /// Paths of requests answered with 404.
+  final List<String> rejected = [];
+
+  /// Number of websocket connections that were piped to the real server.
+  int accepted = 0;
+
+  int get port => _server.port;
+
+  Future<void> _handle(HttpRequest request) async {
+    final upgrade = WebSocketTransformer.isUpgradeRequest(request);
+    if (!upgrade || request.uri.path != '$prefix/app/$key') {
+      rejected.add(request.uri.path);
+      request.response.statusCode = HttpStatus.notFound;
+      await request.response.close();
+      return;
+    }
+    final WebSocket upstream;
+    try {
+      final query = request.uri.hasQuery ? '?${request.uri.query}' : '';
+      upstream = await WebSocket.connect(
+          'ws://$pusherHost:$pusherPort/app/$key$query');
+    } catch (_) {
+      request.response.statusCode = HttpStatus.badGateway;
+      await request.response.close();
+      return;
+    }
+    final downstream = await WebSocketTransformer.upgrade(request);
+    accepted++;
+    downstream.listen(
+      upstream.add,
+      onDone: () => upstream.close(),
+      onError: (_) => upstream.close(),
+      cancelOnError: true,
+    );
+    upstream.listen(
+      downstream.add,
+      onDone: () => downstream.close(),
+      onError: (_) => downstream.close(),
+      cancelOnError: true,
+    );
+  }
+
+  Future<void> close() => _server.close(force: true);
+}

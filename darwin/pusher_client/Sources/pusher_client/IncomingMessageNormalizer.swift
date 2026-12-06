@@ -17,6 +17,9 @@ import PusherSwift
 ///    JSON values. PusherSwift reads them with `as? String`, so the app would
 ///    receive `data: null`. `data` is replaced by its JSON encoding and
 ///    `user_id` by its string form, which is what Pusher Channels would send.
+/// 3. `pusher:error` whose `data` is a JSON-encoded string, as Laravel Reverb
+///    sends it. PusherSwift only reads an object there and drops the error, so
+///    the app never hears about it. The string is decoded to an object.
 ///    `pusher:error` messages are left alone.
 ///
 /// This object sits between the websocket and `PusherConnection`, rewrites such
@@ -54,6 +57,15 @@ final class IncomingMessageNormalizer: WebSocketConnectionDelegate {
                 json["data"] = "{}"
                 changed = true
             }
+        }
+
+        // pusher:error with `data` as a JSON-encoded string (Laravel Reverb sends
+        // it that way): PusherSwift only accepts an object and would drop it.
+        if event == "pusher:error", let text = json["data"] as? String,
+           let bytes = text.data(using: .utf8),
+           let object = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] {
+            json["data"] = object
+            changed = true
         }
 
         if json["channel"] is String, event != "pusher:error" {

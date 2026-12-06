@@ -47,6 +47,20 @@ class OptionsMapperTest {
     }
 
     @Test
+    fun pathIsInsertedBeforeApp() {
+        val tls = url(base("host" to "h", "path" to "/ws"))
+        assertTrue(tls.startsWith("wss://h:443/ws/app/KEY"), tls)
+        val plain = url(base("host" to "h", "useTLS" to false, "wsPort" to 6001, "path" to "/a/b"))
+        assertTrue(plain.startsWith("ws://h:6001/a/b/app/KEY"), plain)
+    }
+
+    @Test
+    fun nullOrEmptyPathAddsNothing() {
+        assertTrue(url(base("host" to "h", "path" to null)).startsWith("wss://h:443/app/KEY"))
+        assertTrue(url(base("host" to "h", "path" to "")).startsWith("wss://h:443/app/KEY"))
+    }
+
+    @Test
     fun numericSettingsAreApplied() {
         val o = OptionsMapper.toPusherOptions(
             base("activityTimeout" to 5000L, "pongTimeout" to 7000, "maxReconnectionAttempts" to 2, "maxReconnectGapInSeconds" to 9)
@@ -68,5 +82,6 @@ class OptionsMapperTest {
         assertFailsWith<InvalidArgumentsException> { OptionsMapper.toPusherOptions(base("wsPort" to "80")) }
         assertFailsWith<InvalidArgumentsException> { OptionsMapper.toPusherOptions(base("host" to 5)) }
         assertFailsWith<InvalidArgumentsException> { OptionsMapper.toPusherOptions(base("useTLS" to "yes")) }
+        assertFailsWith<InvalidArgumentsException> { OptionsMapper.toPusherOptions(base("path" to 5)) }
     }
 }

@@ -10,6 +10,7 @@ class PusherOptions {
     this.authorizer,
     this.cluster,
     this.host,
+    this.path,
     this.wsPort = 80,
     this.wssPort = 443,
     this.encrypted = true,
@@ -41,6 +42,15 @@ class PusherOptions {
   /// Must be a bare hostname: no scheme, port or path. When set it wins over
   /// [cluster].
   final String? host;
+
+  /// A path prefix inserted between the port and `/app/<key>`, for servers
+  /// behind a reverse proxy: `/ws` connects to `wss://host:443/ws/app/<key>`.
+  ///
+  /// `null`, `''` and `'/'` mean no prefix. A missing leading `/` is added and
+  /// trailing `/` removed (`ws/` becomes `/ws`). Only URL path characters are
+  /// allowed (no `?`, `#`, `%`, spaces, `//` or `.`/`..` segments); otherwise
+  /// the `PusherClient` constructor throws an [ArgumentError].
+  final String? path;
 
   /// The port to which non TLS connections will be made.
   final int wsPort;
@@ -90,6 +100,7 @@ class PusherOptions {
   Map<String, Object?> toMap() => <String, Object?>{
         'cluster': cluster,
         'host': host,
+        'path': normalizeWebsocketPath(path),
         'wsPort': wsPort,
         'wssPort': wssPort,
         'useTLS': encrypted,
@@ -99,4 +110,37 @@ class PusherOptions {
         'maxReconnectGapInSeconds': maxReconnectGapInSeconds,
         'hasAuthorizer': auth != null || authorizer != null,
       };
+}
+
+final RegExp _pathChars = RegExp(r"^[A-Za-z0-9\-._~!$&'()*+,;=:@/]+$");
+
+/// Normalises [PusherOptions.path]: `null`, `''` and `'/'` give `null`;
+/// otherwise a leading `/` is added and trailing `/` removed.
+///
+/// Throws an [ArgumentError] for characters that are not valid in a URL path
+/// segment, empty segments (`//`) and `.` or `..` segments.
+String? normalizeWebsocketPath(String? path) {
+  if (path == null || path.isEmpty || path == '/') return null;
+  if (!_pathChars.hasMatch(path)) {
+    throw ArgumentError.value(
+      path,
+      'options.path',
+      'Must only contain URL path characters (no "?", "#", "%", spaces or '
+          'scheme)',
+    );
+  }
+  var result = path.startsWith('/') ? path : '/$path';
+  while (result.endsWith('/')) {
+    result = result.substring(0, result.length - 1);
+  }
+  for (final segment in result.substring(1).split('/')) {
+    if (segment.isEmpty || segment == '.' || segment == '..') {
+      throw ArgumentError.value(
+        path,
+        'options.path',
+        'Must not contain empty, "." or ".." segments',
+      );
+    }
+  }
+  return result;
 }

@@ -78,6 +78,7 @@ void main() {
       const o = src.PusherOptions(
         cluster: 'eu',
         host: 'h.example',
+        path: 'ws/',
         wsPort: 1,
         wssPort: 2,
         encrypted: false,
@@ -90,6 +91,7 @@ void main() {
       expect(o.toMap(), {
         'cluster': 'eu',
         'host': 'h.example',
+        'path': '/ws',
         'wsPort': 1,
         'wssPort': 2,
         'useTLS': false,
@@ -100,6 +102,8 @@ void main() {
         'hasAuthorizer': true,
       });
       expect(const PusherOptions().toMap()['hasAuthorizer'], isFalse);
+      expect(const PusherOptions().toMap()['path'], isNull);
+      expect(const PusherOptions().toMap().containsKey('path'), isTrue);
       expect(
         PusherOptions(
           authorizer: (c, s) async => const PusherAuthorizationData(auth: 'a'),
