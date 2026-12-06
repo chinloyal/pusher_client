@@ -57,6 +57,7 @@ Libraries used on each platform:
 - [Connection state and errors](#connection-state-and-errors)
 - [Socket ID](#socket-id)
 - [Self-hosted servers](#self-hosted-servers)
+- [Laravel (Reverb, Sanctum)](doc/laravel.md)
   - [Private or self-signed certificates](#private-or-self-signed-certificates)
 - [Background and lock screen](#background-and-lock-screen)
 - [Logging](#logging)
@@ -240,6 +241,7 @@ through `onConnectionError` / `connectionErrors`. It throws an `ArgumentError` s
 | `authorizer` | `PusherAuthorizer?` | `null` | Custom authorization callback. Takes precedence over `auth`. |
 | `cluster` | `String?` | `null` | The Channels cluster, e.g. `mt1`, `eu`, `us2`. Ignored when `host` is set. |
 | `host` | `String?` | `null` | Host for self-hosted servers. Must be a **bare hostname**: no `https://`, no port, no path (`example.com`, not `https://example.com:6001`). Wins over `cluster`. |
+| `path` | `String?` | `null` | Path prefix for servers behind a reverse proxy: `/ws` connects to `wss://host:443/ws/app/<key>`. `null`, `''` and `'/'` mean no prefix; a leading `/` is added and trailing `/` removed. Only URL path characters are allowed (no `?`, `#`, `%`, spaces or `//`), otherwise the `PusherClient` constructor throws an `ArgumentError`. |
 | `wsPort` | `int` | `80` | Port used for non-TLS connections (when `encrypted: false`). |
 | `wssPort` | `int` | `443` | Port used for TLS connections (when `encrypted: true`). |
 | `encrypted` | `bool` | `true` | Use TLS. |
@@ -486,6 +488,9 @@ Send it to your server (for example in the `X-Socket-ID` header) to exclude the 
 
 ## Self-hosted servers
 
+> **Using Laravel?** See the [Laravel guide](doc/laravel.md): Reverb and Sanctum setup, channel and event names,
+> presence, whispers, and a checklist for 403s and missing events, tested against Laravel 12 with Reverb.
+
 Point the client at your server with `host` (bare hostname), the port, and `encrypted`. Do not set `cluster`.
 
 ```dart
@@ -504,6 +509,13 @@ final pusher = PusherClient(
 
 With TLS, use `encrypted: true` (the default) and `wssPort`, e.g. `PusherOptions(host: 'ws.example.com', wssPort: 443)`.
 Laravel Reverb listens on port 8080 by default; soketi and laravel-websockets on 6001.
+
+If a reverse proxy serves the websocket under a path prefix, set `path` (not part of `host`):
+
+```dart
+// wss://example.com/ws/app/app-key
+PusherOptions(host: 'example.com', path: '/ws')
+```
 
 When you run the server on your development machine and the app on the **Android emulator**, the host machine is
 reachable as `10.0.2.2` (use `host: '10.0.2.2'`); on the iOS simulator and on macOS use `localhost`. On a real
@@ -690,7 +702,7 @@ logs go through `dart:developer`, so they show up in `flutter run` output and De
   talking to Pusher Channels cloud with the wrong cluster, or to a self-hosted server it did not intend to. Set the
   correct `cluster`, or set `host` (and `wsPort`/`wssPort`/`encrypted`) for self-hosted servers.
 - **Failing to connect to `localhost` / `::1` port 80** - neither `host` nor `cluster` was set.
-- **`ArgumentError` for `options.host`** - pass only the hostname (`example.com`), not a URL.
+- **`ArgumentError` for `options.host`** - pass only the hostname (`example.com`), not a URL. Put a path prefix in `path` and the port in `wsPort`/`wssPort`.
 - **Private/presence subscription fails** - bind `pusher:subscription_error` and read `event.data`; it contains the
   server's status and message. Check the auth URL is complete (with `https://`), that it returns JSON with `auth`,
   and that your bearer token is current (`updateAuth`).
