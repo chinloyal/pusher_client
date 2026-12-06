@@ -58,6 +58,39 @@ void main() {
       expect(uri.host, 'mine.example');
     });
 
+    test('path prefix goes between the port and app/<key>', () {
+      final tls = buildSocketUri(
+        'k',
+        const ConnectionSettings(host: 'h.example', path: '/a/b'),
+      );
+      expect(tls.toString(), startsWith('wss://h.example:443/a/b/app/k?'));
+      final plain = buildSocketUri(
+        'k',
+        const ConnectionSettings(
+            host: 'h.example', wsPort: 6001, useTls: false, path: '/ws'),
+      );
+      expect(plain.toString(), startsWith('ws://h.example:6001/ws/app/k?'));
+      expect(plain.query, contains('protocol=7'));
+    });
+
+    test('no path, and fromMap reads it', () {
+      expect(
+        buildSocketUri('k', const ConnectionSettings(host: 'h', path: null))
+            .path,
+        '/app/k',
+      );
+      expect(
+        buildSocketUri(
+            'k', ConnectionSettings.fromMap({'host': 'h', 'path': ''})).path,
+        '/app/k',
+      );
+      expect(
+        buildSocketUri(
+            'k', ConnectionSettings.fromMap({'host': 'h', 'path': '/x'})).path,
+        '/x/app/k',
+      );
+    });
+
     test('key is percent-encoded', () {
       final uri = buildSocketUri('a b/c?d', const ConnectionSettings());
       expect(uri.toString(), contains('/app/a%20b%2Fc%3Fd?'));

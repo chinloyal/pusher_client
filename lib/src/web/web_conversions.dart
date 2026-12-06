@@ -79,6 +79,8 @@ Map<String, Object?> buildPusherJsOptions(Map<String, Object?> options) {
     result['wsHost'] = host;
     result['httpHost'] = host;
   }
+  final path = _nonEmpty(options['path']);
+  if (path != null) result['wsPath'] = path;
   final wsPort = options['wsPort'];
   final wssPort = options['wssPort'];
   if (wsPort is int) result['wsPort'] = wsPort;

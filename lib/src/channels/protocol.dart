@@ -16,6 +16,7 @@ class ConnectionSettings {
   const ConnectionSettings({
     this.host,
     this.cluster,
+    this.path,
     this.wsPort = 80,
     this.wssPort = 443,
     this.useTls = true,
@@ -40,6 +41,7 @@ class ConnectionSettings {
     return ConnectionSettings(
       host: stringOf('host'),
       cluster: stringOf('cluster'),
+      path: stringOf('path'),
       wsPort: intOf('wsPort', 80),
       wssPort: intOf('wssPort', 443),
       useTls: options['useTLS'] != false,
@@ -55,6 +57,9 @@ class ConnectionSettings {
 
   /// Pusher cluster.
   final String? cluster;
+
+  /// Normalised path prefix such as `/ws`, inserted before `app/<key>`.
+  final String? path;
 
   /// Port used without TLS.
   final int wsPort;
@@ -93,7 +98,12 @@ Uri buildSocketUri(String appKey, ConnectionSettings settings) {
     scheme: settings.useTls ? 'wss' : 'ws',
     host: host,
     port: settings.useTls ? settings.wssPort : settings.wsPort,
-    pathSegments: <String>['app', appKey],
+    pathSegments: <String>[
+      if (settings.path != null)
+        ...settings.path!.split('/').where((s) => s.isNotEmpty),
+      'app',
+      appKey,
+    ],
     queryParameters: <String, String>{
       'protocol': '$pusherProtocolVersion',
       'client': 'pusher_client-dart',

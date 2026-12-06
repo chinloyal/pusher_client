@@ -88,6 +88,7 @@ struct Arguments {
 struct PusherOptionsConfig: Equatable {
     var cluster: String?
     var host: String?
+    var path: String?
     var wsPort: Int = 80
     var wssPort: Int = 443
     var useTLS: Bool = true
@@ -105,6 +106,8 @@ struct PusherOptionsConfig: Equatable {
         var config = PusherOptionsConfig()
         config.cluster = try args.optionalString("cluster")
         config.host = try args.optionalString("host")
+        // Normalised by Dart; empty means no prefix.
+        if let path = try args.optionalString("path"), !path.isEmpty { config.path = path }
         config.wsPort = try args.int("wsPort", default: config.wsPort)
         config.wssPort = try args.int("wssPort", default: config.wssPort)
         config.useTLS = try args.bool("useTLS", default: config.useTLS)
@@ -151,6 +154,7 @@ struct PusherOptionsConfig: Equatable {
             authMethod: .authorizer(authorizer: authorizer),
             host: pusherHost,
             port: port,
+            path: path,
             useTLS: useTLS,
             activityTimeout: activityTimeout
         )
@@ -167,7 +171,7 @@ struct PusherOptionsConfig: Equatable {
         components.scheme = options.useTLS ? "wss" : "ws"
         components.host = options.host
         components.port = options.port
-        components.path = "/app/\(appKey)"
+        components.path = "\(options.path ?? "")/app/\(appKey)"
         guard components.url != nil, components.host == options.host else {
             throw PluginError(code: .initError, message: "Invalid host '\(options.host)'.")
         }

@@ -16,6 +16,9 @@ internal object OptionsMapper {
             cluster != null -> options.setCluster(cluster)
         }
 
+        // Already normalised by Dart (§ Custom websocket path); inserted verbatim before /app/<key>.
+        optString(map, "path")?.takeIf { it.isNotEmpty() }?.let { options.setPath(it) }
+
         optInt(map, "wsPort")?.let { options.setWsPort(it) }
         optInt(map, "wssPort")?.let { options.setWssPort(it) }
         optBool(map, "useTLS")?.let { options.setUseTLS(it) }

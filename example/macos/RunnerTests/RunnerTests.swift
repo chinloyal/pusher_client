@@ -101,6 +101,20 @@ class RunnerTests: XCTestCase {
     if case .authorizer = options.authMethod {} else { XCTFail("expected authorizer auth method") }
   }
 
+  func testPathReachesClientOptions() throws {
+    let auth = DartAuthorizer(instanceId: "x", invoker: { _, _ in }, emitter: RecordingEmitter())
+    let withPath = try PusherOptionsConfig.parse(["host": "h.example", "path": "/ws/v2"])
+    XCTAssertEqual(withPath.path, "/ws/v2")
+    XCTAssertEqual(withPath.clientOptions(authorizer: auth).path, "/ws/v2")
+    XCTAssertNoThrow(try withPath.validateSocketURL(appKey: "app-key"))
+    for raw: [String: Any] in [["path": NSNull()], ["path": ""], [:]] {
+      let config = try PusherOptionsConfig.parse(raw)
+      XCTAssertNil(config.path)
+      XCTAssertNil(config.clientOptions(authorizer: auth).path)
+    }
+    XCTAssertThrowsError(try PusherOptionsConfig.parse(["path": 5]))
+  }
+
   func testInvalidOptionsAreRejected() {
     XCTAssertThrowsError(try PusherOptionsConfig.parse(nil))
     XCTAssertThrowsError(try PusherOptionsConfig.parse(["wsPort": "80"]))
@@ -551,6 +565,24 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(json["user_id"] as? String, "7")
   }
 
+
+
+  func testNormalizerDecodesStringDataOnPusherError() throws {
+    let raw = #"{"event":"pusher:error","data":"{\"code\":4301,\"message\":\"The app does not have client messaging enabled.\"}"}"#
+    let json = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(IncomingMessageNormalizer.normalize(raw).utf8))
+        as? [String: Any])
+    let data = try XCTUnwrap(json["data"] as? [String: Any])
+    XCTAssertEqual(data["code"] as? Int, 4301)
+    XCTAssertEqual(data["message"] as? String, "The app does not have client messaging enabled.")
+  }
+
+  func testNormalizerLeavesObjectAndPlainStringPusherErrorAlone() {
+    let object = #"{"event":"pusher:error","data":{"code":4001,"message":"x"}}"#
+    XCTAssertEqual(IncomingMessageNormalizer.normalize(object), object)
+    let text = #"{"event":"pusher:error","data":"not json"}"#
+    XCTAssertEqual(IncomingMessageNormalizer.normalize(text), text)
+  }
 
 }
 
