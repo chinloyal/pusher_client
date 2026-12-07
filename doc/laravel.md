@@ -568,6 +568,7 @@ in it. Everything below was observed.
    A bad bearer token is a 401, not a 403. Fix: log in again, `updateAuth` with the
    new token, then `pusher.subscribe(sameName)` again. Tested: that sequence
    subscribed successfully and the next event arrived.
+   To refresh the token automatically, set `PusherOptions.refreshAuth`: it runs on a 401 or 419, calls `updateAuth`, and the authorization is retried once.
 
 2. **`status` 403.** Authentication worked but your `Broadcast::channel` callback
    returned `false`/`null` (wrong user, wrong id) or the channel has no callback.

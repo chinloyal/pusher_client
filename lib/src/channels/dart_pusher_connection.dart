@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 
@@ -70,12 +71,14 @@ class DartPusherConnection {
     required void Function(Map<String, Object?> event) emit,
     required ChannelAuthorizer authorize,
     SocketConnector? connector,
+    Random? random,
     this.enableLogging = false,
     this.connectionTimeout = const Duration(seconds: 30),
     this.authTimeout = const Duration(seconds: 30),
   })  : _emit = emit,
         _authorize = authorize,
-        _connector = connector ?? connectWebSocket;
+        _connector = connector ?? connectWebSocket,
+        _random = random;
 
   /// The id events are tagged with.
   final String instanceId;
@@ -98,6 +101,7 @@ class DartPusherConnection {
   final void Function(Map<String, Object?> event) _emit;
   final ChannelAuthorizer _authorize;
   final SocketConnector _connector;
+  final Random? _random;
 
   String _state = 'DISCONNECTED';
   String? _socketId;
@@ -396,6 +400,7 @@ class DartPusherConnection {
       _retries,
       settings.maxReconnectGapInSeconds,
       immediate: action == CloseAction.immediate,
+      random: _random,
     );
     final gen = _gen;
     _log('retry $_retries in ${delay.inMilliseconds} ms');

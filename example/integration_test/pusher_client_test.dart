@@ -241,6 +241,111 @@ void main() {
       expect(server.requests, hasLength(2));
     });
 
+    testWidgets('a transient 503 is retried and the subscription succeeds',
+        (tester) async {
+      final server = await AuthServer.start();
+      final seen = <String>{};
+      // The first request for each channel answers 503.
+      server.intercept =
+          (r) => seen.add(r.fields['channel_name'] as String) ? 503 : null;
+      final t = TestClient(testOptions(auth: PusherAuth(server.url)));
+      final name = 'private-auth-503-${unique()}';
+      final recorder = await subscribeAndWait(t.client.subscribe(name));
+      expect(recorder.named('pusher:subscription_error'), isEmpty);
+      expect(server.requests, hasLength(2));
+    });
+
+    testWidgets('401 then refreshAuth with updateAuth succeeds',
+        (tester) async {
+      final server = await AuthServer.start();
+      server.requiredAuthorization = 'Bearer fresh';
+      server.rejectStatus = 401;
+      var refreshCalls = 0;
+      late final TestClient t;
+      t = TestClient(testOptions(
+        auth: PusherAuth(server.url, headers: {'Authorization': 'Bearer old'}),
+        refreshAuth: (error) async {
+          refreshCalls++;
+          expect(error.status, 401);
+          t.client.updateAuth(PusherAuth(
+            server.url,
+            headers: {'Authorization': 'Bearer fresh'},
+          ));
+          return true;
+        },
+      ));
+      final name = 'private-auth-refresh-${unique()}';
+      final recorder = await subscribeAndWait(t.client.subscribe(name));
+      expect(recorder.named('pusher:subscription_error'), isEmpty);
+      expect(refreshCalls, 1);
+      expect(server.requests, hasLength(2));
+      expect(
+          server.requests.last.headers.value('authorization'), 'Bearer fresh');
+    });
+
+    testWidgets('three channels failing with 401 refresh once', (tester) async {
+      final server = await AuthServer.start();
+      server.requiredAuthorization = 'Bearer fresh';
+      server.rejectStatus = 401;
+      var refreshCalls = 0;
+      late final TestClient t;
+      t = TestClient(testOptions(
+        auth: PusherAuth(server.url, headers: {'Authorization': 'Bearer old'}),
+        refreshAuth: (error) async {
+          refreshCalls++;
+          // Slow enough for all three 401 answers to arrive meanwhile.
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          t.client.updateAuth(PusherAuth(
+            server.url,
+            headers: {'Authorization': 'Bearer fresh'},
+          ));
+          return true;
+        },
+      ));
+      await t.waitConnected();
+      final recorders = [
+        for (var i = 0; i < 3; i++)
+          Recorder(t.client.subscribe('private-auth-multi-$i-${unique()}')),
+      ];
+      for (final r in recorders) {
+        await r.waitFor('pusher:subscription_succeeded');
+        expect(r.named('pusher:subscription_error'), isEmpty);
+      }
+      expect(refreshCalls, 1,
+          reason: 'requests: '
+              '${server.requests.map((r) => r.fields['channel_name']).toList()}');
+      // Where the platform authorizes one channel at a time (pusher-java), the
+      // later channels already see the fresh token and need no retry: 4 to 6.
+      expect(server.requests.length, inInclusiveRange(4, 6));
+      for (final r in recorders) {
+        final last = server.requests
+            .lastWhere((q) => q.fields['channel_name'] == r.name);
+        expect(last.headers.value('authorization'), 'Bearer fresh');
+      }
+    });
+
+    testWidgets('a permanent 403 is not retried', (tester) async {
+      final server = await AuthServer.start();
+      server.forceStatus = 403;
+      var refreshCalls = 0;
+      final t = TestClient(testOptions(
+        auth: PusherAuth(server.url),
+        refreshAuth: (error) async {
+          refreshCalls++;
+          return true;
+        },
+      ));
+      final channel = t.client.subscribe('private-auth-403-${unique()}');
+      final recorder = Recorder(channel);
+      final error = await recorder.waitFor('pusher:subscription_error');
+      final data = jsonDecode(error.data!) as Map<String, dynamic>;
+      expect(data['status'], 403, reason: 'data: ${error.data}');
+      // Leave room for a (wrongly) scheduled 1 s retry to show up.
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      expect(server.requests, hasLength(1));
+      expect(refreshCalls, 0);
+    });
+
     testWidgets('no authorizer configured yields subscription_error',
         (tester) async {
       final t = TestClient(testOptions());

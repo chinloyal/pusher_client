@@ -81,6 +81,35 @@ class PusherAuthorizationData {
       };
 }
 
+/// Thrown when authorizing a channel fails, with the HTTP [status] if there was
+/// a response.
+///
+/// The built-in HTTP authorizer throws it (with `status == null` when there was
+/// no response, such as a network error or a timeout). A custom
+/// [PusherAuthorizer] may throw it to report a status, which lets the client
+/// retry transient failures (408, 429, 500, 502, 503, 504) and call
+/// `PusherOptions.refreshAuth` for 401 and 419.
+class PusherAuthorizationException implements Exception {
+  /// Creates the exception.
+  const PusherAuthorizationException(
+    this.message, {
+    this.status,
+    required this.channelName,
+  });
+
+  /// A description of the failure.
+  final String message;
+
+  /// The HTTP status of the response, or `null` when there was none.
+  final int? status;
+
+  /// The channel being authorized.
+  final String channelName;
+
+  @override
+  String toString() => 'PusherAuthorizationException: $message';
+}
+
 /// Builds the `AUTH_ERROR` exception reported to the native layer.
 PlatformException authError(String message, {int? status}) => PlatformException(
       code: 'AUTH_ERROR',
@@ -98,12 +127,14 @@ class HttpAuthorizer {
 
   /// Posts to [auth]'s endpoint and parses the response.
   ///
-  /// Throws a [PlatformException] with code `AUTH_ERROR` on any failure.
+  /// Each request is limited to [timeout] when given. Throws a
+  /// [PusherAuthorizationException] on any failure.
   static Future<PusherAuthorizationData> authorize(
     PusherAuth auth,
     String channelName,
-    String socketId,
-  ) async {
+    String socketId, {
+    Duration? timeout,
+  }) async {
     final fields = <String, String>{
       ...auth.params,
       'socket_id': socketId,
@@ -133,21 +164,26 @@ class HttpAuthorizer {
     try {
       final http.Response response;
       try {
-        response = await client.post(
+        final request = client.post(
           Uri.parse(auth.endpoint),
           headers: headers,
           body: body,
         );
+        response = await (timeout == null ? request : request.timeout(timeout));
       } on Exception catch (e) {
-        throw authError('Authorization request failed: $e');
+        throw PusherAuthorizationException(
+          'Authorization request failed: $e',
+          channelName: channelName,
+        );
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         var text = response.body;
         if (text.length > 500) text = text.substring(0, 500);
-        throw authError(
+        throw PusherAuthorizationException(
           'Authorization request failed with status '
           '${response.statusCode}: $text',
           status: response.statusCode,
+          channelName: channelName,
         );
       }
       try {
@@ -159,9 +195,10 @@ class HttpAuthorizer {
           decoded.cast<String, dynamic>(),
         );
       } on FormatException catch (e) {
-        throw authError(
+        throw PusherAuthorizationException(
           'Invalid authorization response: ${e.message}',
           status: response.statusCode,
+          channelName: channelName,
         );
       }
     } finally {

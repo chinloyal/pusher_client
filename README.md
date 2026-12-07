@@ -248,7 +248,9 @@ through `onConnectionError` / `connectionErrors`. It throws an `ArgumentError` s
 | `activityTimeout` | `int` | `120000` | Milliseconds of inactivity before a ping is sent. |
 | `pongTimeout` | `int` | `30000` | Milliseconds to wait for the pong before the connection is considered broken. |
 | `maxReconnectionAttempts` | `int` | `6` | Number of reconnect attempts after the socket failed. Ignored on web. |
-| `maxReconnectGapInSeconds` | `int` | `30` | Maximum delay between two reconnect attempts (the delay doubles from 1 second). Ignored on web. |
+| `maxReconnectGapInSeconds` | `int` | `30` | Maximum delay between two reconnect attempts (the delay doubles from 1 second). Ignored on web. On Windows and Linux each delay also gets 0-30% random jitter (and a 4200-4299 close waits a random 0-1 s); the other platforms use their library's own reconnect timing. |
+| `authRetries` | `int` | `2` | Extra attempts for a channel authorization that failed with a transient error. `0` turns retries off. See [Retries and token refresh](#retries-and-token-refresh). |
+| `refreshAuth` | `Future<bool> Function(PusherAuthorizationException)?` | `null` | Called when authorization fails with 401 or 419, to refresh credentials. Return `true` to retry once. See [Retries and token refresh](#retries-and-token-refresh). |
 | `reconnectOnResume` | `bool` | `false` | When the app returns to the foreground after being paused, restore the connection promptly. Does not deliver events that were sent while the app was suspended. See [Background and lock screen](#background-and-lock-screen). |
 
 Host resolution: if `host` is set the client connects to `host` on `wssPort` (when `encrypted`) or `wsPort`;
@@ -308,6 +310,48 @@ pusher.updateAuth(PusherAuth(
 ```
 
 It has no effect if you configured an `authorizer`.
+
+### Retries and token refresh
+
+A failed authorization used to leave the channel dead until you subscribed again. Now the client retries inside one
+authorization request:
+
+- **Transient failures** (no response: network error or timeout; or HTTP 408, 429, 500, 502, 503, 504) are retried
+  up to `authRetries` times (default 2), after about 1 s and then about 2 s (each plus up to 20% random).
+- **401 and 419** (expired token, session or CSRF token) call `refreshAuth` once, if you set it. Refresh your
+  credentials in it and return `true` to retry, or `false` to give up. If several channels fail at once (for
+  example after a reconnect), `refreshAuth` is called once and they share the result. A 401 after a refresh is final.
+- **Everything else is not retried**, in particular **403** (your server said no), 404 and a bad response body.
+  The channel receives `pusher:subscription_error` right away, with the same `status` as before.
+- The whole authorization, retries included, is cut off after **25 seconds** (the platforms give up after 30), and
+  each HTTP request is limited to 10 s. A retry that would not fit is skipped.
+
+```dart
+late final PusherClient pusher;
+pusher = PusherClient(
+  'app-key',
+  PusherOptions(
+    host: 'example.com',
+    auth: PusherAuth(
+      'https://example.com/broadcasting/auth',
+      headers: {'Authorization': 'Bearer $token'},
+    ),
+    refreshAuth: (error) async {
+      final newToken = await myApi.refreshToken(); // your own code; null if the user is logged out
+      if (newToken == null) return false;
+      pusher.updateAuth(PusherAuth(
+        'https://example.com/broadcasting/auth',
+        headers: {'Authorization': 'Bearer $newToken'},
+      ));
+      return true;
+    },
+  ),
+);
+```
+
+With a custom `authorizer`, throw a `PusherAuthorizationException` with a `status` to get the same handling
+(`SocketException`, `TimeoutException` and similar are treated as transient). Both options are Dart only and work
+on every platform.
 
 ### Custom `authorizer`
 

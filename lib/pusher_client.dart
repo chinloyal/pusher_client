@@ -2,7 +2,11 @@
 library;
 
 export 'src/auth.dart'
-    show PusherAuth, PusherAuthorizer, PusherAuthorizationData;
+    show
+        PusherAuth,
+        PusherAuthorizationData,
+        PusherAuthorizationException,
+        PusherAuthorizer;
 export 'src/channel.dart' show Channel, PresenceChannel;
 export 'src/models.dart'
     show ConnectionError, ConnectionStateChange, PusherEvent, PusherException;

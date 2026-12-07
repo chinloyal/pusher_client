@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 /// Pure helpers of the Pusher protocol (version 7) used by the pure Dart
 /// implementation. No I/O, no timers.
@@ -133,19 +134,33 @@ CloseAction closeAction(int? code) {
   return CloseAction.backoff;
 }
 
+final Random _defaultRandom = Random();
+
 /// The delay before retry number [failures] (1-based, consecutive): 1, 2,
-/// 4... seconds capped at [maxGapSeconds]. With [immediate] and the first
-/// retry the delay is zero.
+/// 4... seconds capped at [maxGapSeconds], then plus 0-30% random jitter (so a
+/// delay at a 30 s cap is 30-39 s). With [immediate] and the first retry the
+/// delay is a random 0-1 s instead of zero. [random] is injectable for tests.
 Duration reconnectDelay(
   int failures,
   int maxGapSeconds, {
   bool immediate = false,
+  Random? random,
 }) {
-  if (immediate && failures <= 1) return Duration.zero;
+  final rng = random ?? _defaultRandom;
+  if (immediate && failures <= 1) {
+    return Duration(milliseconds: (rng.nextDouble() * 1000).round());
+  }
   final cap = maxGapSeconds < 0 ? 0 : maxGapSeconds;
-  if (failures > 30) return Duration(seconds: cap);
-  final seconds = 1 << (failures < 1 ? 0 : failures - 1);
-  return Duration(seconds: seconds < cap ? seconds : cap);
+  final int seconds;
+  if (failures > 30) {
+    seconds = cap;
+  } else {
+    final doubled = 1 << (failures < 1 ? 0 : failures - 1);
+    seconds = doubled < cap ? doubled : cap;
+  }
+  return Duration(
+    milliseconds: (seconds * 1000 * (1 + 0.3 * rng.nextDouble())).round(),
+  );
 }
 
 /// The idle limit in milliseconds: the smaller of the client's

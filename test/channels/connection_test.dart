@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pusher_client/src/channels/protocol.dart';
 
+import '../helpers/fixed_random.dart';
 import 'rig.dart';
 
 const _retrySettings = ConnectionSettings(
@@ -117,6 +118,31 @@ void main() {
   });
 
   group('back-off', () {
+    rigTest('jitter adds up to 30% to each delay', (r) {
+      r.connection.connect();
+      r.attempt.fail();
+      r.pump();
+      r.elapse(const Duration(milliseconds: 1149));
+      expect(r.connector.attempts, hasLength(1));
+      r.elapse(const Duration(milliseconds: 1));
+      expect(r.connector.attempts, hasLength(2));
+      r.attempt.fail();
+      r.pump();
+      r.elapse(const Duration(milliseconds: 2299));
+      expect(r.connector.attempts, hasLength(2));
+      r.elapse(const Duration(milliseconds: 1));
+      expect(r.connector.attempts, hasLength(3));
+    }, random: const FixedRandom(0.5));
+
+    rigTest('a 4200 close waits a random 0-1 s for the first retry', (r) {
+      r.connectAndEstablish();
+      r.socket.serverClose(4200);
+      r.elapse(const Duration(milliseconds: 599));
+      expect(r.connector.attempts, hasLength(1));
+      r.elapse(const Duration(milliseconds: 1));
+      expect(r.connector.attempts, hasLength(2));
+    }, random: const FixedRandom(0.6));
+
     rigTest('6 retries after 1, 2, 4, 8, 16, 30 s, then DISCONNECTED', (r) {
       r.connection.connect();
       final delays = [1, 2, 4, 8, 16, 30];

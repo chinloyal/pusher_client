@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pusher_client/src/channels/encryption.dart';
 import 'package:pusher_client/src/channels/protocol.dart';
 
+import '../helpers/fixed_random.dart';
+
 void main() {
   group('buildSocketUri', () {
     test('explicit host without TLS uses wsPort', () {
@@ -157,14 +159,62 @@ void main() {
   });
 
   test('reconnectDelay doubles, caps, and honours immediate', () {
-    expect([for (var i = 1; i <= 7; i++) reconnectDelay(i, 30).inSeconds],
-        [1, 2, 4, 8, 16, 30, 30]);
-    expect(reconnectDelay(5, 3).inSeconds, 3);
-    expect(reconnectDelay(100, 30).inSeconds, 30);
-    expect(reconnectDelay(0, 30).inSeconds, 1);
-    expect(reconnectDelay(1, 30, immediate: true), Duration.zero);
-    expect(reconnectDelay(2, 30, immediate: true).inSeconds, 2);
-    expect(reconnectDelay(3, -5).inSeconds, 0);
+    const none = FixedRandom(0);
+    int secs(int f, int cap, {bool immediate = false}) =>
+        reconnectDelay(f, cap, immediate: immediate, random: none).inSeconds;
+    expect(
+        [for (var i = 1; i <= 7; i++) secs(i, 30)], [1, 2, 4, 8, 16, 30, 30]);
+    expect(secs(5, 3), 3);
+    expect(secs(100, 30), 30);
+    expect(secs(0, 30), 1);
+    expect(reconnectDelay(1, 30, immediate: true, random: none), Duration.zero);
+    expect(secs(2, 30, immediate: true), 2);
+    expect(secs(3, -5), 0);
+  });
+
+  group('reconnectDelay jitter', () {
+    test('adds 0-30% after the cap', () {
+      for (final r in [0.0, 0.5, 0.999]) {
+        final random = FixedRandom(r);
+        for (var f = 1; f <= 40; f++) {
+          final base = reconnectDelay(f, 30, random: const FixedRandom(0));
+          final d = reconnectDelay(f, 30, random: random);
+          expect(d, greaterThanOrEqualTo(base), reason: 'failure $f');
+          expect(d.inMilliseconds,
+              lessThanOrEqualTo((base.inMilliseconds * 1.3).ceil()));
+        }
+      }
+      expect(reconnectDelay(6, 30, random: const FixedRandom(0.5)),
+          const Duration(milliseconds: 34500));
+      expect(reconnectDelay(1, 30, random: const FixedRandom(0.5)),
+          const Duration(milliseconds: 1150));
+      final top = reconnectDelay(100, 30, random: const FixedRandom(0.999));
+      expect(top, lessThanOrEqualTo(const Duration(seconds: 39)));
+      expect(top, greaterThan(const Duration(seconds: 38)));
+    });
+
+    test('the 4200 case waits a random 0-1 s', () {
+      expect(
+          reconnectDelay(1, 30, immediate: true, random: const FixedRandom(0)),
+          Duration.zero);
+      expect(
+          reconnectDelay(1, 30,
+              immediate: true, random: const FixedRandom(0.25)),
+          const Duration(milliseconds: 250));
+      expect(
+          reconnectDelay(1, 30,
+              immediate: true, random: const FixedRandom(0.999)),
+          lessThanOrEqualTo(const Duration(seconds: 1)));
+    });
+
+    test('a zero cap stays zero and the default source is in range', () {
+      expect(
+          reconnectDelay(3, 0, random: const FixedRandom(0.9)), Duration.zero);
+      for (var i = 0; i < 50; i++) {
+        final d = reconnectDelay(3, 30);
+        expect(d.inMilliseconds, inInclusiveRange(4000, 5200));
+      }
+    });
   });
 
   test('keepAliveLimitMs is the smaller of client and server', () {

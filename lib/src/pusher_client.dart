@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'auth.dart';
+import 'auth_retry.dart';
 import 'channel.dart';
 import 'models.dart';
 import 'options.dart';
@@ -149,6 +150,8 @@ class PusherClient implements ChannelHost {
     _wiredPlatform?.authorizeHandler = null;
     _wiredPlatform = null;
     clock = DateTime.now;
+    AuthorizationRetrier.now = DateTime.now;
+    AuthorizationRetrier.random = Random();
     for (final client in _registry.values) {
       client._removeObserver();
       await client._stateController.close();
@@ -330,29 +333,58 @@ class PusherClient implements ChannelHost {
     }
   }
 
+  final AuthRefreshSingleFlight _refreshFlight = AuthRefreshSingleFlight();
+
+  Future<PusherAuthorizationData> _authorizeOnce(
+    String channelName,
+    String socketId,
+    Duration timeout,
+  ) {
+    final authorizer = options.authorizer;
+    final auth = _auth;
+    if (authorizer != null) return authorizer(channelName, socketId);
+    if (auth != null) {
+      return HttpAuthorizer.authorize(
+        auth,
+        channelName,
+        socketId,
+        timeout: timeout,
+      );
+    }
+    throw authError(
+      'No authorizer configured. Set PusherOptions.auth or '
+      'PusherOptions.authorizer.',
+    );
+  }
+
   Future<Map<String, Object?>> _authorize(
     String channelName,
     String socketId,
   ) async {
+    final channelAtStart = _channels[channelName];
     try {
-      final PusherAuthorizationData data;
-      final authorizer = options.authorizer;
-      final auth = _auth;
-      if (authorizer != null) {
-        data = await authorizer(channelName, socketId);
-      } else if (auth != null) {
-        data = await HttpAuthorizer.authorize(auth, channelName, socketId);
-      } else {
-        throw authError(
-          'No authorizer configured. Set PusherOptions.auth or '
-          'PusherOptions.authorizer.',
-        );
-      }
+      final retrier = AuthorizationRetrier(
+        retries: options.authRetries < 0 ? 0 : options.authRetries,
+        refreshAuth: options.refreshAuth,
+        singleFlight: _refreshFlight,
+        fromHttpAuthorizer: options.authorizer == null,
+        isStale: () =>
+            _disposed ||
+            (channelAtStart != null &&
+                !identical(_channels[channelName], channelAtStart)),
+        log: _log,
+      );
+      final data = await retrier.run(
+        (timeout) => _authorizeOnce(channelName, socketId, timeout),
+      );
       final channel = _channels[channelName];
       if (channel is PresenceChannel) channel.updateMe(data.channelData);
       return data.toMap();
     } on PlatformException {
       rethrow;
+    } on PusherAuthorizationException catch (e) {
+      _log('Authorization of $channelName failed: $e');
+      throw authError(e.message, status: e.status);
     } catch (e) {
       _log('Authorization of $channelName failed: $e');
       throw authError(e is PusherException ? e.message : e.toString());

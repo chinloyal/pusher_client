@@ -5,6 +5,10 @@
 * Linux support (same pure Dart implementation as Windows). Apps need Flutter's Linux desktop prerequisites (GTK 3 etc.) like any Linux Flutter app.
 * `PusherOptions.path`: a path prefix for the websocket URL (`/ws` gives `wss://host/ws/app/<key>`), for servers behind a reverse proxy. Supported on Android, iOS, macOS, web, Windows and Linux.
 * [Laravel guide](doc/laravel.md): Reverb and Sanctum setup, channel and event names, presence, whispers, sub-paths and a checklist for 403s and missing events, tested against Laravel 12 with Reverb 1.14.
+* Automatic authorization retries on all platforms: `PusherOptions.authRetries` (default 2) retries transient failures (no response, 408, 429, 500, 502, 503, 504) after about 1 s and 2 s, within 25 s in total. 403 and other errors are still final and report `pusher:subscription_error` as before.
+* `PusherOptions.refreshAuth`: called once (shared by all channels failing at the same time) when authorization fails with 401 or 419, so you can refresh a token with `updateAuth` and return `true` to retry.
+* `PusherAuthorizationException` (with the HTTP `status`), thrown by the built-in authorizer and accepted from a custom `authorizer`.
+* Windows and Linux: reconnect delays get 0-30% random jitter and a 4200-4299 close waits a random 0-1 s, so clients do not reconnect in lockstep after a server restart. Other platforms keep their library's reconnect timing.
 
 ### Fixed
 

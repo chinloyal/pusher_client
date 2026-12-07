@@ -19,6 +19,8 @@ class PusherOptions {
     this.maxReconnectionAttempts = 6,
     this.maxReconnectGapInSeconds = 30,
     this.reconnectOnResume = false,
+    this.authRetries = 2,
+    this.refreshAuth,
   });
 
   /// Sets the authorization options used to authenticate private,
@@ -71,6 +73,9 @@ class PusherOptions {
   final int pongTimeout;
 
   /// Number of reconnect attempts when the websocket connection failed.
+  ///
+  /// Reconnect delays get 0-30% random jitter on Windows and Linux. The other
+  /// platforms use their library's own reconnect timing.
   final int maxReconnectionAttempts;
 
   /// The delay between two reconnection attempts extends exponentially
@@ -94,6 +99,60 @@ class PusherOptions {
   ///
   /// Dart only: this value is not sent to the native side.
   final bool reconnectOnResume;
+
+  /// How many extra attempts a channel authorization gets after a transient
+  /// failure. Defaults to `2`; `0` turns retries off.
+  ///
+  /// Transient means no response (network error, timeout) or HTTP 408, 429,
+  /// 500, 502, 503 or 504. The retries wait about 1 s, then about 2 s (each plus
+  /// up to 20% random). Everything else, including 403 and 404, fails at once
+  /// and the channel receives `pusher:subscription_error` as before. The whole
+  /// authorization, retries included, is cut off after 25 seconds, because the
+  /// platforms give up after 30.
+  ///
+  /// With a custom [authorizer], throw a [PusherAuthorizationException] with a
+  /// `status` for the client to classify the failure.
+  ///
+  /// Dart only: this value is not sent to the native side.
+  final int authRetries;
+
+  /// Called when authorization fails with HTTP 401 or 419 (an expired token,
+  /// session or CSRF token), so credentials can be refreshed.
+  ///
+  /// Refresh your credentials inside it and return `true` to retry the
+  /// authorization once, or `false` to give up (the channel then receives
+  /// `pusher:subscription_error`). If it throws or takes longer than the
+  /// remaining 25 second budget it counts as `false`. When several channels
+  /// fail at once, it is called once and they share the result. A 401 after a
+  /// refresh is final.
+  ///
+  /// Example, refreshing a Sanctum-style bearer token with `updateAuth`:
+  ///
+  /// ```dart
+  /// late final PusherClient client;
+  /// client = PusherClient(
+  ///   'app-key',
+  ///   PusherOptions(
+  ///     host: 'example.com',
+  ///     auth: PusherAuth(
+  ///       'https://example.com/broadcasting/auth',
+  ///       headers: {'Authorization': 'Bearer ${session.token}'},
+  ///     ),
+  ///     refreshAuth: (error) async {
+  ///       final token = await session.refreshToken(); // your own code
+  ///       if (token == null) return false;
+  ///       client.updateAuth(PusherAuth(
+  ///         'https://example.com/broadcasting/auth',
+  ///         headers: {'Authorization': 'Bearer $token'},
+  ///       ));
+  ///       return true;
+  ///     },
+  ///   ),
+  /// );
+  /// ```
+  ///
+  /// Dart only: this value is not sent to the native side.
+  final Future<bool> Function(PusherAuthorizationException error)? refreshAuth;
 
   /// The `options` map sent with the platform `init` call.
   @internal

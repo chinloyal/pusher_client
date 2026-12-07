@@ -463,6 +463,64 @@ implementation of the [Pusher protocol](https://pusher.com/docs/channels/library
   websocket transports are enabled, so `httpPath` is not needed). The Dart
   implementation adds its segments before `app`, `<key>` in `buildSocketUri`.
 
+### Authorization retry and token refresh (3.2.0, Dart only, all platforms)
+Native code waits at most 30 s for Dart's `authorize` answer, and a failed
+authorization ends the subscription (pusher-java even forgets the channel), so a
+blip while the app wakes up used to leave a channel dead until the app
+subscribed again. Dart now retries inside one authorization request.
+
+* **Public API** (exported):
+  * `class PusherAuthorizationException implements Exception { final String message; final int? status; final String channelName; }`.
+    The HTTP authorizer throws it (status = HTTP status, `null` for network
+    errors). A custom `authorizer` may throw it to report a status.
+  * `PusherOptions.authRetries` (`int`, default `2`): extra attempts for
+    **transient** failures.
+  * `PusherOptions.refreshAuth` (`Future<bool> Function(PusherAuthorizationException error)?`,
+    default `null`): called when authorization fails with **401 or 419**
+    (Laravel's expired CSRF/session). Refresh credentials inside it (for
+    example call `updateAuth`, or update what your `authorizer` reads), then
+    return `true` to retry once, or `false` to give up.
+  * Both are Dart-only and not sent to native (not in `toMap`).
+* **Transient** = no response (`SocketException`, `http.ClientException`,
+  `TimeoutException`, `HandshakeException`) or status 408, 429, 500, 502, 503,
+  504. Everything else (400, 401, 403, 404, 419, other 4xx, a bad response body,
+  a missing `auth`, "no authorizer configured") is not retried as transient.
+  For a custom `authorizer`, only a thrown `PusherAuthorizationException` with a
+  transient status, or one of those network exceptions, counts as transient.
+* **Order within one `authorize` call**: attempt => if transient and retries
+  remain: wait 1 s, then 2 s (each + 0-20% random), and try again => if 401/419
+  and `refreshAuth` is set and has not been called in this `authorize` call:
+  call it; on `true`, try again (the retry may itself use the remaining
+  transient retries); on `false` or an exception from `refreshAuth`, fail. A 401
+  after a refresh is final.
+* **Budget**: the whole `authorize` call must answer within **25 s** of
+  starting (the platforms wait 30 s). Before waiting or retrying, skip when the
+  remaining budget is under the delay + 1 s and fail with the last error. Each
+  HTTP authorizer request gets its own timeout of min(10 s, remaining budget)
+  and counts as transient when it hits it. `refreshAuth` is bounded by the
+  remaining budget too (timing out = failure). The clock and random source are
+  injectable (`@visibleForTesting`).
+* **Single flight**: one `refreshAuth` call per client at a time. Concurrent
+  401s (several channels after a reconnect) await the same future and share its
+  result. A failure that arrives after a refresh completed gets a fresh call.
+* **Staleness**: after any wait, if the client was disposed or the channel was
+  unsubscribed, stop and fail quietly (the platform ignores the answer).
+* **Failure output is unchanged** (`AUTH_ERROR` with the last message and
+  status, so `pusher:subscription_error` data still carries `status`). Logs
+  (only with `enableLogging`) say "retrying in Xs" / "refreshing credentials";
+  never log headers, tokens or signatures.
+* `updateAuth` keeps working as before; the retry after `refreshAuth` reads the
+  current `PusherAuth`.
+
+### Reconnect jitter (3.2.0, Dart implementation only: Windows, Linux)
+* `reconnectDelay` adds 0-30% random to each back-off delay (after the cap, so
+  a delay at the cap of 30 s becomes 30-39 s), and the 4200-4299 "reconnect now"
+  case waits a random 0-1 s instead of 0. Spreads out reconnects when a server
+  restarts. Random source injectable for tests.
+* Android, iOS, macOS and web keep their libraries' own reconnect timing
+  (pusher-java, PusherSwift and pusher-js have no jitter setting); document
+  this.
+
 ### Dart client behaviour on all platforms (3.1.0)
 * **`PusherOptions.reconnectOnResume`** (default `false`, Dart only, not sent to
   native). When the app returns from `AppLifecycleState.paused` and the app wants
