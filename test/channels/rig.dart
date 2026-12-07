@@ -2,6 +2,7 @@
 // DartPusherConnection driven by package:fake_async.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,8 @@ import 'package:pinenacl/x25519.dart' show SecretBox;
 import 'package:pusher_client/src/channels/dart_pusher_connection.dart';
 import 'package:pusher_client/src/channels/protocol.dart';
 import 'package:pusher_client/src/channels/socket.dart';
+
+import '../helpers/fixed_random.dart';
 
 class FakeSocket implements PusherSocket {
   final List<String> sent = [];
@@ -148,6 +151,7 @@ class Rig {
       useTls: false,
     ),
     this.autoAuth = true,
+    Random random = const FixedRandom(0),
     Duration connectionTimeout = const Duration(seconds: 30),
     Duration authTimeout = const Duration(seconds: 30),
   }) {
@@ -156,6 +160,7 @@ class Rig {
       appKey: 'app-key',
       settings: settings,
       connector: connector.call,
+      random: random,
       emit: events.add,
       connectionTimeout: connectionTimeout,
       authTimeout: authTimeout,
@@ -255,10 +260,16 @@ void rigTest(
     useTls: false,
   ),
   bool autoAuth = true,
+  Random random = const FixedRandom(0),
 }) {
   test(name, () {
     fakeAsync((async) {
-      final rig = Rig(async, settings: settings, autoAuth: autoAuth);
+      final rig = Rig(
+        async,
+        settings: settings,
+        autoAuth: autoAuth,
+        random: random,
+      );
       body(rig);
       rig.connection.dispose();
     });
