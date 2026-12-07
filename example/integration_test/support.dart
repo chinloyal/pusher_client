@@ -206,6 +206,7 @@ class TestClient {
 PusherOptions testOptions({
   PusherAuth? auth,
   PusherAuthorizer? authorizer,
+  Future<bool> Function(PusherAuthorizationException error)? refreshAuth,
 }) =>
     PusherOptions(
       host: pusherHost,
@@ -214,6 +215,7 @@ PusherOptions testOptions({
       encrypted: false,
       auth: auth,
       authorizer: authorizer,
+      refreshAuth: refreshAuth,
     );
 
 /// Waits for `pusher:subscription_succeeded` on [channel].
@@ -248,8 +250,16 @@ class AuthServer {
   final HttpServer _server;
   final List<AuthRequest> requests = [];
 
-  /// When set, requests without exactly this `Authorization` header get 403.
+  /// When set, requests without exactly this `Authorization` header get
+  /// [rejectStatus].
   String? requiredAuthorization;
+
+  /// The status for a request that fails [requiredAuthorization] (403).
+  int rejectStatus = 403;
+
+  /// Called for every request after it was recorded; a non-null result is
+  /// the status to answer with instead of authorizing.
+  int? Function(AuthRequest request)? intercept;
 
   /// When set, every request answers with this status.
   int? forceStatus;
@@ -282,13 +292,17 @@ class AuthServer {
       await request.response.close();
     }
 
+    final intercepted = intercept?.call(requests.last);
+    if (intercepted != null) {
+      return reply(intercepted, {'error': 'intercepted $intercepted'});
+    }
     if (forceStatus != null) {
       return reply(forceStatus!, {'error': 'forced ${forceStatus!}'});
     }
     final required = requiredAuthorization;
     if (required != null &&
         request.headers.value('authorization') != required) {
-      return reply(403, {'error': 'bad authorization header'});
+      return reply(rejectStatus, {'error': 'bad authorization header'});
     }
     final socketId = fields['socket_id']?.toString();
     final channel = fields['channel_name']?.toString();

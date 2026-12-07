@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -174,21 +173,21 @@ void main() {
       expect(captured.body, contains('socket_id=1.1'));
     });
 
-    Future<PlatformException> failure(http.Response r) async {
+    Future<PusherAuthorizationException> failure(http.Response r) async {
       useClient((_) => r);
       try {
         await HttpAuthorizer.authorize(
             const PusherAuth('https://e.com'), 'p', 's');
-      } on PlatformException catch (e) {
+      } on PusherAuthorizationException catch (e) {
         return e;
       }
-      fail('expected PlatformException');
+      fail('expected PusherAuthorizationException');
     }
 
-    test('non-2xx yields AUTH_ERROR with status and truncated body', () async {
+    test('non-2xx throws with status and truncated body', () async {
       final e = await failure(http.Response('x' * 800, 403));
-      expect(e.code, 'AUTH_ERROR');
-      expect((e.details as Map)['status'], 403);
+      expect(e.status, 403);
+      expect(e.channelName, 'p');
       expect(e.message, contains('403'));
       expect(e.message, contains('x' * 500));
       expect(e.message, isNot(contains('x' * 501)));
@@ -198,27 +197,27 @@ void main() {
     test('short error body is included verbatim', () async {
       final e = await failure(http.Response('Forbidden', 401));
       expect(e.message, contains('Forbidden'));
+      expect(e.status, 401);
     });
 
-    test('invalid JSON, non-object and missing auth yield AUTH_ERROR',
+    test('invalid JSON, non-object and missing auth throw with the status',
         () async {
       for (final body in ['not json', '[1]', '{"nope":1}']) {
         final e = await failure(http.Response(body, 200));
-        expect(e.code, 'AUTH_ERROR', reason: body);
-        expect((e.details as Map)['status'], 200);
+        expect(e.message, startsWith('Invalid authorization response'));
+        expect(e.status, 200, reason: body);
       }
     });
 
-    test('network errors yield AUTH_ERROR without status', () async {
+    test('network errors throw without status', () async {
       HttpAuthorizer.httpClientFactory =
           () => MockClient((_) async => throw http.ClientException('offline'));
       try {
         await HttpAuthorizer.authorize(
             const PusherAuth('https://e.com'), 'p', 's');
         fail('expected throw');
-      } on PlatformException catch (e) {
-        expect(e.code, 'AUTH_ERROR');
-        expect((e.details as Map)['status'], isNull);
+      } on PusherAuthorizationException catch (e) {
+        expect(e.status, isNull);
         expect(e.message, contains('offline'));
       }
     });
