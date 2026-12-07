@@ -178,6 +178,7 @@ code from §7. Unknown `instanceId` ⇒ `NO_INSTANCE` error (except `dispose`,
   "pongTimeout": int,          // ms
   "maxReconnectionAttempts": int,
   "maxReconnectGapInSeconds": int,
+  "path": String?,             // normalised prefix such as "/ws", or null (3.2.0)
   "hasAuthorizer": bool        // true if auth or authorizer is configured
 }
 ```
@@ -341,7 +342,9 @@ unexpected native exceptions. Unknown method names reply `notImplemented`.
   to data-less `pusher_internal:subscription_succeeded` (soketi 1.x,
   laravel-websockets), JSON-encodes non-string channel-event `data` and
   stringifies numeric `user_id` (PusherSwift reads both `as? String`).
-  `pusher:error` frames and unchanged frames pass through untouched.
+  On `pusher:error` frames whose `data` is a JSON-encoded string (Laravel
+  Reverb), the string is decoded to an object, because PusherSwift only reads an
+  object and otherwise drops the error. Unchanged frames pass through untouched.
 * PusherSwift ignores `unsubscribe` for channels that have not finished
   subscribing; the plugin removes those from `connection.channels` itself and
   sends `pusher:unsubscribe` when connected.
@@ -440,6 +443,25 @@ implementation of the [Pusher protocol](https://pusher.com/docs/channels/library
   a subscribed channel; otherwise `TRIGGER_ERROR`. `data` is sent as a string.
 * Logs through `dart:developer` only with `enableLogging`; never log signatures,
   `channel_data`, secrets or event data.
+
+### Custom websocket path (3.2.0)
+* `PusherOptions.path` (`String?`, default `null`): a prefix inserted between the
+  port and `/app/<key>`, for servers behind a reverse proxy, e.g. `/ws` gives
+  `wss://host:443/ws/app/<key>?...`. All four libraries insert it verbatim at
+  exactly that spot: pusher-java `PusherOptions.setPath`, PusherSwift
+  `PusherClientOptions(path:)`, pusher-js `wsPath`, and the Dart implementation.
+* Normalised in Dart before it reaches any platform: `null`, `""` or `"/"` =>
+  `null` (no prefix); otherwise one leading `/` added if missing and trailing
+  `/`s removed (`ws/` => `/ws`, `/a/b/` => `/a/b`). Allowed characters are
+  `A-Z a-z 0-9 - . _ ~ ! $ & ' ( ) * + , ; = : @ /`, with no empty segment
+  (`//`) and no `.` or `..` segment. Anything else (`?`, `#`, `%`, spaces,
+  `://`) => `ArgumentError` from the `PusherClient` constructor, like the host
+  check, so no platform ever has to escape it. The host error message points
+  to `path` when the host contains `/`.
+* Sent as `options.path` in the §4.1 map (`null` when unset). Natives apply it
+  only when non-null and non-empty. Web sets pusher-js `wsPath` (only the
+  websocket transports are enabled, so `httpPath` is not needed). The Dart
+  implementation adds its segments before `app`, `<key>` in `buildSocketUri`.
 
 ### Dart client behaviour on all platforms (3.1.0)
 * **`PusherOptions.reconnectOnResume`** (default `false`, Dart only, not sent to

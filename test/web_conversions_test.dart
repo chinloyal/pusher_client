@@ -97,6 +97,15 @@ void main() {
       expect(r['wsPort'], 6001);
     });
 
+    test('path becomes wsPath, null or empty adds nothing', () {
+      expect(buildPusherJsOptions(base({'path': '/ws'}))['wsPath'], '/ws');
+      expect(buildPusherJsOptions(base({'path': null})).containsKey('wsPath'),
+          isFalse);
+      expect(buildPusherJsOptions(base({'path': ''})).containsKey('wsPath'),
+          isFalse);
+      expect(buildPusherJsOptions(base()).containsKey('httpPath'), isFalse);
+    });
+
     test('host and cluster keep both', () {
       final r = buildPusherJsOptions(base({'host': 'h', 'cluster': 'ap1'}));
       expect(r['wsHost'], 'h');
